@@ -191,8 +191,8 @@ python3 runtime/owly-app/build-radio.py
 ## 从这里开始审阅
 
 1. [最新交接（HANDOVER）](docs/HANDOVER.md)：近期变更、HyperOS 4 适配与后续边界。
-2. [当前状态与未完成项](docs/STATUS.md)：区分主线 `owly-xos` 与暂缓的独立 App 路线。
-3. [构建依赖与整理边界](docs/guides/building.md)：独立构建入口、BYOB 输入与构建验证边界。
+2. [持续优化待办（OWLY-XOS-TODO）](docs/OWLY-XOS-TODO.md)：当前跟踪项与已知问题。
+3. [构建指南](docs/guides/building.md) 与 [BYOB 输入清单](docs/guides/byob.md)：构建入口与外部依赖。
 4. [主线 `owly-xos` 实测报告索引](docs/airdrop/README.md)：第 34–36 篇实机验证与回归报告。
 
 ## 目录结构
@@ -212,7 +212,7 @@ houji-airdrop/
 
 主线 `runtime/owly-xos/install.py` 与暂缓分支 `clients/owly-app/install.py` 均通过各自的 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）解析闭源输入，与构建脚本解耦。
 
-[交接入口](docs/HANDOVER.md)说明近期变更及后续边界；[架构说明](docs/architecture/overview.md)区分两条互传前端的实现。`runtime/owly-xos/` 与 `runtime/owly-app/` 共享锁与模块恢复门禁，保证双前端互斥安全切换。
+[交接入口](docs/HANDOVER.md)说明近期变更及后续边界。`runtime/owly-xos/` 与 `runtime/owly-app/` 共享锁与模块恢复门禁，保证双前端互斥安全切换。
 
 当前 `Owly AirDrop` App 已合入 `2.4 GHz` / 非 DFS `5 GHz` 普通 WLAN 共存及退出重连恢复；小米原生 `MIShare` 高速 `xos0` 后端可通过 [`runtime/owly-xos`](runtime/owly-xos/README.zh-CN.md) 单独安装并开机守护。
 

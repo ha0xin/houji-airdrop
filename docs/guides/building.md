@@ -13,13 +13,13 @@ bash scripts/build-driver.sh --check
 bash scripts/build-driver.sh
 ```
 
-脚本直接从 [`driver/`](../../driver/) 读取合并后的单一 `wlan/` 覆盖层、`bridge/`、`wonder/`、`configs/` 与 `sources.json`，在 `build/driver/` 全新解包校验并依次构建 `houji_wonder_bridge.ko`、`qca_cld3_kiwi_v2.ko`、`wonder.ko`，经 `llvm-strip --strip-debug` 后输出到 `dist/driver/`（无需 `third_party/` 或反向打补丁）。
+脚本直接从 [`driver/`](../../driver/) 读取 `wlan/` 覆盖层、`bridge/`、`wonder/`、`configs/` 与 `sources.json`，在 `build/driver/` 解包校验并构建 `houji_wonder_bridge.ko`、`qca_cld3_kiwi_v2.ko`、`wonder.ko`，经 `llvm-strip --strip-debug` 后输出到 `dist/driver/`。
 
 重复全新构建前请自行移走或删除 `build/driver/`；脚本遇到已有目录会停止，不自动清理用户文件。预留至少 15 GiB 可用空间。
 
-## 2. 主线 `Owly-XOS`（小米原生互传高速后端，零独立 App 依赖）
+## 2. 主线 `Owly-XOS`
 
-`Owly-XOS` 构建链路完全独立于 `clients/owly-app/`：原生守护 `owly-xosd` 仅编译链接 L2 `owly-awdl`（不编译 `owly-airdrop`、`rustls`/`ring` 或独立 App 业务代码），全部产物直接输出到 `runtime/owly-xos/dist/`。
+`Owly-XOS` 构建链路独立于 `clients/owly-app/`：原生守护 `owly-xosd` 仅编译链接 L2 `owly-awdl`，产物输出到 `runtime/owly-xos/dist/`。
 
 ```sh
 export ANDROID_NDK_HOME=/path/to/android-ndk
@@ -61,4 +61,4 @@ python3 runtime/owly-app/build-radio.py
 
 ## 4. 远端构建与安装边界
 
-将本仓库同步到任意 Linux `x86_64` 主机目录，设置上述环境变量即可运行相同构建入口；`archive/legacy-build/` 仅作历史参考。部署到真机前请核对内核版本与符号 CRC 审计要求，参见 [`runtime/owly-xos/README.zh-CN.md`](../../runtime/owly-xos/README.zh-CN.md) 与 [实机验证导航](../../tests/device/README.md)。
+将本仓库同步到任意 Linux `x86_64` 主机，设置上述环境变量即可运行相同构建入口。部署到真机前请核对内核版本与符号 CRC 审计要求，参见 [`runtime/owly-xos/README.zh-CN.md`](../../runtime/owly-xos/README.zh-CN.md) 与 [实机验证导航](../../tests/device/README.md)。
