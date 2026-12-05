@@ -25,8 +25,8 @@ public final class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "OwlyXosCompat";
     private static final String MISHARE_PKG = "com.miui.mishare.connectivity";
     private static final String RESOLVER_PKG = "com.android.intentresolver";
-    private static final Set<Class<?>> HOOKED_WIFI_RECEIVERS =
-            Collections.newSetFromMap(new ConcurrentHashMap<Class<?>, Boolean>());
+    private static final Set<Method> HOOKED_WIFI_RECEIVERS =
+            Collections.newSetFromMap(new ConcurrentHashMap<Method, Boolean>());
 
     private static boolean ownsRadio() {
         try {
@@ -95,34 +95,30 @@ public final class Hook implements IXposedHookLoadPackage {
     }
 
     private static void hookWifiReceiverClass(Class<?> cls) {
-        if (cls == null || !HOOKED_WIFI_RECEIVERS.add(cls)) {
-            return;
-        }
-        Class<?> cur = cls;
-        while (cur != null && cur != BroadcastReceiver.class && cur != Object.class) {
-            try {
-                final Method onReceive = cur.getDeclaredMethod("onReceive", Context.class, Intent.class);
-                final String clsName = cls.getName();
-                XposedBridge.hookMethod(onReceive, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        Intent intent = (Intent) param.args[1];
-                        if (intent != null
-                                && WifiManager.WIFI_STATE_CHANGED_ACTION.equals(intent.getAction())
-                                && ownsRadio()) {
-                            Log.i(TAG, "Ignore bridge-owned WIFI_STATE_CHANGED: " + clsName);
-                            param.setResult(null);
-                        }
-                    }
-                });
-                Log.i(TAG, "Dynamically hooked WIFI_STATE_CHANGED receiver: " + clsName);
-                return;
-            } catch (NoSuchMethodException ignored) {
-                cur = cur.getSuperclass();
-            } catch (Throwable t) {
-                Log.w(TAG, "Failed to hook WIFI_STATE_CHANGED receiver " + cls.getName(), t);
+        try {
+            final Method onReceive = cls.getMethod("onReceive", Context.class, Intent.class);
+            if (!HOOKED_WIFI_RECEIVERS.add(onReceive)) {
                 return;
             }
+            final String declaringName = onReceive.getDeclaringClass().getName();
+            XposedBridge.hookMethod(onReceive, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    Intent intent = (Intent) param.args[1];
+                    if (intent != null
+                            && WifiManager.WIFI_STATE_CHANGED_ACTION.equals(intent.getAction())
+                            && ownsRadio()) {
+                        String receiverName = param.thisObject != null
+                                ? param.thisObject.getClass().getName()
+                                : declaringName;
+                        Log.i(TAG, "Ignore bridge-owned WIFI_STATE_CHANGED: " + receiverName);
+                        param.setResult(null);
+                    }
+                }
+            });
+            Log.i(TAG, "Dynamically hooked WIFI_STATE_CHANGED receiver: " + declaringName);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to hook WIFI_STATE_CHANGED receiver " + cls.getName(), t);
         }
     }
 

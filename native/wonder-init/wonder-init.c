@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only
- * Reuse the existing audited netlink transport. Expose only fixed-channel
+ * Reuse the shared audited netlink transport. Expose only fixed-channel
  * 149 setup, with no probe-frame transmit or arbitrary frequency command.
  */
-#include "probe.c"
+#include "nl80211-common.h"
 
 static void initialise(u32 width, u32 gi, u8 nss, u8 mcs, const char *country)
 {
