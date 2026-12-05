@@ -24,11 +24,12 @@ radio.sh (enter / restore + 退出快照 & Wi-Fi 重连恢复 + 独占锁，实�
     │ pt_rx_msdu_buf=1, pt_rx_ezif_marked=1, pt_remote_reo=2 win=256)
     ▼
 owly-xosd xos0 amsdu ack (纯 L2 守护，零独立 App 依赖；HOUJI_OWLY_TX_ADDBA=2, max_peers=8, fast_discovery=true)
-    ├── owly-awdl fast_discovery（启动即发 PSF+MIF，遇未知/未确认对端立即触发受限频次 MIF）
-    ├── KernelPeerSync 异步写 sysfs pt_remote_peer_ctl (add/del/clear，不阻塞定时器)
+    ├── wonder0 TX/RX 数据面 (TPACKET_V2 16 KiB×2048 mmap 环 / RecvmmsgRx 回退 + sendmmsg batch=32, TX 池 128..512)
+    ├── owly-awdl fast_discovery + RX 切片借用解析 (AIR_DRAIN_BATCH=256, DRAIN_BATCH=64, 64 帧/2 ms 冲刷预算)
+    ├── KernelPeerSync 异步写 sysfs pt_remote_peer_ctl (add/del/clear + F6 动态速率 caps)
     ├── PeerUp 双向 mDNS 触发（立即外发 QU _airdrop._tcp PTR 查询 + 定时向 xos0 注入入向 PTR 提示）
-    ├── owly-awdl L2 TAP (xos0, mtu=1450, uid 0 策略路由表 10074)
-    ├── 用户态 NDP 应答 (synthesize_na_for_ns)
+    ├── xos0 L2 TAP (IFF_VNET_HDR / TUN_F_CSUM|TUN_F_TSO6 TX 分段, ZERO_VNET_HDR RX 写入, mtu=1450, 路由表 10074)
+    ├── 用户态 NDP 应答 (ndp.rs 邻居请求/通告处理)
     ├── RFC 2464 IPv6 组播以太网目的 MAC 修正 (ff:..:ff -> 33:33:..)
     └── 入向单播 mDNS 响应 (QR=1, :5353) 转投 ff02::fb (fanout_unicast_mdns_response)
 ```
@@ -71,6 +72,15 @@ owly-xosd xos0 amsdu ack (纯 L2 守护，零独立 App 依赖；HOUJI_OWLY_TX_A
   - 3 个 AWDL 节点在场 `win=256` 实测：前 `15.95s` 对端以单包模式保守发送（`3.42 MB/s`），切入双包 A-MSDU 后 `7.91s` 收完剩余 `102.87 MB`（阶段均速 **`13.00 MB/s`**、双块窗口 **`23.56 MB/s`**、单块峰值 **`29.54 MB/s`**）；全程交付 `114,598` 个 IPv6 包，`OWLY_RX_GAPS` `matched=37,093 missing=0 host_delayed=0`（平均每 PPDU `16.1` 个 A-MSDU 大帧），全链路 `dropped=0`。
 - **退出恢复**：停止 `AirDropService` / `MiShareService` 后，自动经 `op=clear` 与 `pt_release` 卸载实验模块、恢复固件挂载并重连原厂 5 GHz Wi-Fi（`STOCK_RESTORED`）。
 
+### 3. 2026-11-16～18：`0fd355a` / `353a076` 延迟回归、数据面升级与校准对比
+
+- **`1 GiB` 原版 `MIShare` RX 回归（`0fd355a`）**：落地反向纯 TCP ACK 直发、R1–R9 调度加固与 `HOUJI_OWLY_TX_ADDBA=2` 后，同载荷 `1 GiB`（`1,073,741,824 B`）接收耗时由 `188.01 s`（`5.71 MB/s`）缩至 **`43.569 s`**（`PERF_TRANSFER` 均速 **`24.64 MB/s`**），硬件 `NO_ACK` 从 `38.22%–43.11%` 降至 **`1.46%`**（详见 [`docs/airdrop/36-rx-no-ack-fix-and-verification.md`](../../docs/airdrop/36-rx-no-ack-fix-and-verification.md) 与 [`evidence/1gb-rx-fixed-runner-telemetry.txt`](evidence/1gb-rx-fixed-runner-telemetry.txt)）。
+- **数据面改造（`353a076`）**：为 `xos0` 开启 `IFF_VNET_HDR` + `TUNSETOFFLOAD(CSUM | TSO6)`（[`vnet.rs`](../../native/houji-runner/src/vnet.rs) 在用户态完成 64 KB TCPv6 分段与校验和计算），`wonder0` 启用 **`TPACKET_V2` mmap 接收环**（`16 KiB × 2048`，回退 `RecvmmsgRx`）与 **`sendmmsg`**（`TX_BATCH_CAP=32`，池 `128..512`），`owly-awdl` 改用借用切片降低 RX 用户态拷贝（TX 分段及 RX `ZERO_VNET_HDR` 写 `xos0` 仍保留后续改造空间）。
+- **校准后的裸 TCP 对照（信道 149，在 `connect()` 后开始传输计时；`0fd355a` 1 轮 vs `353a076` 2048 环两轮按总字节数 ÷ 总耗时合并，Mac 关联 AP 共存）**：
+  - 小米 `xos0` → Mac `awdl0`：`16 MiB` **`86.98 → 71.48 Mbps`**（`−17.8%`），`64 MiB` **`345.00 → 347.14 Mbps`**（`+0.6%`）；
+  - Mac `awdl0` → 小米 `xos0`：`16 MiB` **`208.09 → 236.69 Mbps`**（`+13.7%`），`64 MiB` **`180.37 → 302.90 Mbps`**（`+67.9%`）。
+  - 另见最新状态、上限口径（PHY 上限 `866.7 Mbps`、条件化工程目标 `500–650 Mbps`、当前共存实际上限未定）及后续优先级计划：[`docs/HANDOVER.md`](../../docs/HANDOVER.md) 与 [`docs/OWLY-XOS-TODO.md`](../../docs/OWLY-XOS-TODO.md)。
+
 ## 系统、内核与运行环境要求
 
 本目录加载的树外内核模块（`blobs/local/qca_cld3_kiwi_v2-owly-xos.ko`、`houji_wonder_bridge-owly-xos.ko`、`wonder-owly-xos.ko`）已完成 **570 个导入符号 CRC** 严格审计（见 [`audit-f2-f6-f10.json`](audit-f2-f6-f10.json)），仅在完全匹配的目标内核与原厂固件环境下放行运行（安装脚本 `customize.sh`、开机守护 `service.sh` 与切换脚本 `radio.sh` 均执行硬校验，OTA 变更内核后会自动安全停用）：
@@ -78,15 +88,14 @@ owly-xosd xos0 amsdu ack (纯 L2 守护，零独立 App 依赖；HOUJI_OWLY_TX_A
 | 检查项 | 要求值 | 说明 |
 |---|---|---|
 | **设备机型** | 小米 14（`ro.product.device = houji`） | 仅适配 `houji`（如 `23127PN0CC`），不适用 `shennong` / `aurora` |
-| **系统版本** | 澎湃 HyperOS 3 / Android 16（`SDK = 36`） | 实测基线 **`OS3.0.307.0.WNCCNXM`**（适配 SDK 36 原厂互传与系统分享 `ChooserActivityStubImpl`） |
-| **内核版本（`uname -r`）** | `6.1.138-android14-11-g0c3d559bcd85-ab14529422` | 必须一字不差完全一致 |
-| **原厂驱动 Build-ID** | `a3e9bd62646444e1ecbe0f421c95ec46e6caf69a78323efb2f6ebe00e6b2bd8b` | `/sys/module/qca_cld3_kiwi_v2/notes/.note.gnu.build-id` SHA-256 |
-| **原厂 WLAN 固件哈希** | `4db7b0e1aa7e4ec071708359c9d0db8d3d7872390cd8e88ffa0bbb30d560bcc8` | `/vendor/firmware_mnt/image/kiwi/amss20.bin` SHA-256 |
-| **Root 与模块框架** | KernelSU（或 APatch / Magisk）+ Zygisk + LSPosed | 原厂提取 `MIShare.apk`（`5.4.2`）持有小米平台签名，支持 `pm install -r` 直装；模块声明 `skip_mount`，**无需** OverlayFS / `magic_mount` 元模块，也**无需** CorePatch 核心破解 |
+| **系统版本** | 澎湃 HyperOS 3 / 4（Android 16+，`SDK ≥ 36`） | 已实测 `OS3.0.307.0`（Android 16）与 `OS4.0.2.0`（Android 17，含 `MIShare 5.4.4` / `5.5.0`） |
+| **内核分支（`uname -r`）** | GKI `6.1.*-android14-11-*` | 安装、开机与切换前经 [`check-ko-crc.sh`](check-ko-crc.sh) 动态校验全量原厂模块符号 CRC（0 不匹配才放行） |
+| **原厂驱动 / WLAN 固件** | 自动记录当前 OTA 原厂基线 | `snapshot()` 动态采样当前 OTA 原厂固件与驱动 build-id，同次启动 `restore()` 校验还原，跨启动 OTA 安全归档 |
+| **Root 与模块框架** | KernelSU（或 APatch / Magisk）+ Zygisk + LSPosed | 模块声明 `skip_mount`，**无需** OverlayFS / `magic_mount` 元模块，也**无需** CorePatch 核心破解 |
 
-### LSPosed 兼容模块（`compat/`，`org.houji.xoscompat`）作用域说明
+### LSPosed 模块（`compat/`，`org.houji.xoscompat`，应用名 `Houji AirDrop`）作用域说明
 
-`compat/` 提供自包含的轻量 LSPosed 模块 **「Owly-XOS 小米互传兼容」**，采用 **`AndroidManifest.xml` `<meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />`（默认推荐作用域）+ `Hook.java` 包名硬白名单** 双重约束，而非 `libxposed` API 100 专属的 `staticScope=true`：
+`compat/` 提供自包含的轻量 LSPosed 模块 **「Houji AirDrop」**，采用 **`AndroidManifest.xml` `<meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />`（默认推荐作用域）+ `Hook.java` 包名硬白名单** 双重约束，并通过动态 Hook `registerReceiver` 拦截所有 `WIFI_STATE_CHANGED` 接收器以免疫 `MIShare` 升级后的混淆改名（已验证无缝兼容 `5.4.2` / `5.4.4` / `5.5.0`）：
 
 - 在 LSPosed 1.8.x / 1.9.x / 2.x 全系列管理器中，首次启用模块时会自动勾选且仅推荐以下两个进程（无需手动翻找系统应用）：
   1. `com.miui.mishare.connectivity`（小米互传）：放行 `IDomesticXOsComm/default` 可用性检测，并在 `sys.xos.exclusive=1` 独占无线电切换期间抑制延迟 Wi-Fi 关闭广播误判；
@@ -110,3 +119,14 @@ ANDROID_SERIAL=<serial> python3 runtime/owly-xos/install.py
 # 2b. 打包单文件 KernelSU / APatch / Magisk 刷机包（输出至 runtime/owly-xos/dist/，已被 git 忽略）
 python3 runtime/owly-xos/package-ksu.py --mishare-apk /path/to/MIShare.apk
 ```
+
+## 已知问题
+
+- **HyperOS 4（Android 17）下 `ezif.bin` 独占无线电期间 BLE 唤醒受压制（2026-12-06 实测）**：
+  - **现象**：Mac 未打开访达「隔空投送」页时，从小米发起分享可能需 `17–51 s` 才能唤醒对端，且 Mac 唤醒约 `12 s` 后可能因未持续收到 BLE 续命包主动关闭 8770 端口（`ECONNREFUSED`）而消失；若 Mac 已打开访达「隔空投送」页，则冷启动后 `1.8 s` 即可出头像（`19.40 MB` 实发 `31.34 MB/s`）。
+  - **三组对照实测（监测 Mac `8770` 端口）**：
+    - 实验 A（不同账号 iPhone → Mac）：唤醒后持续在线 **`27 s+`** 未休眠；
+    - 实验 B（小米原厂 Wi-Fi 固件，不切 `ezif.bin`）：**`1.15 s`** 唤醒 Mac 并持续在线 **`25 s+`** 未休眠；
+    - 实验 C（小米切 `ezif.bin` + `owly-xos`）：**`17.6–51.6 s`** 才唤醒且 **`12.4 s`** 后 Mac 主动关闭 `8770` 端口（`ECONNREFUSED`）。
+    - 确认为 `ezif.bin` 与 HyperOS 4 蓝牙固件在 WCN7850 上的 Wi-Fi/BT 共存压制了 BLE 广播。
+  - **临时规避与跟踪**：发送前在 Mac 上打开访达「隔空投送」页面；详细记录与候选修复方案见 [`docs/OWLY-XOS-TODO.md`](../../docs/OWLY-XOS-TODO.md)（`#13`）。

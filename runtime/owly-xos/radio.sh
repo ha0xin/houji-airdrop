@@ -17,9 +17,7 @@ W=/sys/module/qca_cld3_kiwi_v2
 AMSS=/vendor/firmware_mnt/image/kiwi/amss20.bin
 STOCK=/vendor_dlkm/lib/modules/qca_cld3_kiwi_v2.ko
 PCI=/sys/bus/pci/devices/0000:01:00.0/power/control
-ORIG=4db7b0e1aa7e4ec071708359c9d0db8d3d7872390cd8e88ffa0bbb30d560bcc8
 CANDIDATE=37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f
-NOTE=a3e9bd62646444e1ecbe0f421c95ec46e6caf69a78323efb2f6ebe00e6b2bd8b
 QCA_SHA=e425dbfa4a07e8abe786300efd8e2c873025c7d5f925f4e19e9b461f9e8d8344
 BRIDGE_SHA=0ab5c986cac01f8b6bb9eefd38088bd350a2fc68ea1a3efeff478b88b4e74ead
 WONDER_SHA=24ca5401ea776069c273260eb0521c3783574710a616a4bae6a50407b019f2b1
@@ -91,12 +89,23 @@ stock_environment() {
  test ! -e /sys/class/net/wondertap0
  test ! -e /sys/class/net/owly0
  test ! -e /sys/class/net/"$IFACE"
- check "$ORIG" "$AMSS"
+ if grep -q " $AMSS " /proc/1/mountinfo; then return 1; fi
+ test -r "$AMSS"
+ cur_amss=$(sha256sum "$AMSS" | awk '{print $1}')
+ test -n "$cur_amss"
+ test "$cur_amss" != "$CANDIDATE"
+ if test -n "${saved_amss:-}"; then
+  test "$cur_amss" = "$saved_amss"
+ fi
 }
 
 stock_files() {
  stock_environment
- check "$NOTE" "$W/notes/.note.gnu.build-id"
+ test -r "$W/notes/.note.gnu.build-id"
+ test ! -e "$W/parameters/pt_exclusive"
+ if test -n "${saved_note:-}"; then
+  check "$saved_note" "$W/notes/.note.gnu.build-id"
+ fi
 }
 
 clean_routes() {
@@ -247,9 +256,14 @@ snapshot() {
   }
   END { exit !allowed }
  ' "$STATE/stock-reg.txt"
+ amss_sha=$(sha256sum "$AMSS" | awk '{print $1}')
+ note_sha=$(sha256sum "$W/notes/.note.gnu.build-id" | awk '{print $1}')
+ test -n "$amss_sha"
+ test "$amss_sha" != "$CANDIDATE"
+ test -n "$note_sha"
  umask 077
- printf 'saved_wifi=%s\nsaved_scan=%s\nsaved_cnd=%s\nsaved_hal=%s\nsaved_pci=%s\nsaved_boot=%s\n' \
-  "$wifi" "$scan" "$cnd" "$hal" "$pci" "$(cat /proc/sys/kernel/random/boot_id)" > "$STATE/snapshot.tmp"
+ printf 'saved_wifi=%s\nsaved_scan=%s\nsaved_cnd=%s\nsaved_hal=%s\nsaved_pci=%s\nsaved_boot=%s\nsaved_amss=%s\nsaved_note=%s\n' \
+  "$wifi" "$scan" "$cnd" "$hal" "$pci" "$(cat /proc/sys/kernel/random/boot_id)" "$amss_sha" "$note_sha" > "$STATE/snapshot.tmp"
  mv "$STATE/snapshot.tmp" "$STATE/saved.env"
  echo "REGULATORY_COUNTRY=$country WIDTH80_ALLOWED=yes"
 }
@@ -282,6 +296,9 @@ restore() {
  . "$STATE/saved.env"
  setstate RESTORING
  if test "${saved_boot:-}" != "$(cat /proc/sys/kernel/random/boot_id)"; then
+  # Across a reboot an OTA may have updated stock firmware/driver; verify clean stock state without old hashes.
+  saved_amss=""
+  saved_note=""
   stock_environment
   if test ! -e "$W"; then bounded insmod "$STOCK"; fi
   stock_files
@@ -316,7 +333,9 @@ restore() {
   check "$CANDIDATE" "$AMSS"
   umount "$AMSS"
  fi
- check "$ORIG" "$AMSS"
+ if test -n "${saved_amss:-}"; then
+  check "$saved_amss" "$AMSS"
+ fi
  if test ! -e "$W"; then bounded insmod "$STOCK"; fi
  stock_files
  restore_stock_settings
@@ -377,7 +396,15 @@ enter() {
  grep -qx "$QCA_SHA  qca_cld3_kiwi_v2-three-findings.ko" installation.sha256
  grep -qx "$BRIDGE_SHA  radio/houji_wonder_bridge.ko" installation.sha256
  grep -qx "$WONDER_SHA  radio/wonder.ko" installation.sha256
- test "$(uname -r)" = 6.1.138-android14-11-g0c3d559bcd85-ab14529422
+ case "$(uname -r)" in
+  6.1.*-android14-11-*) ;;
+  *) echo "Unsupported kernel KMI: $(uname -r)" >&2; return 1 ;;
+ esac
+ boot_id=$(cat /proc/sys/kernel/random/boot_id)
+ if test "$(cat "$STATE/crc-verified.boot_id" 2>/dev/null || true)" != "$boot_id"; then
+  /system/bin/sh "$R/check-ko-crc.sh" "$R"
+  printf '%s\n' "$boot_id" > "$STATE/crc-verified.boot_id"
+ fi
 
  snapshot
  trap 'rc=$?; trap - EXIT; if test "$rc" != 0; then echo "ENTER_FAILED=$rc"; restore || setstate RESTORE_FAILED; fi; exit "$rc"' EXIT

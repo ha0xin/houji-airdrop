@@ -14,13 +14,9 @@ REPO = HERE.parents[1]
 KSU_DIR = HERE / "ksu"
 DIST_DIR = HERE / "dist"
 
-VERSION = "v1.0.0"
-DEFAULT_ZIP_NAME = f"owly-xos-houji-OS3.0.307-k6.1.138-{VERSION}.zip"
-FIXED_ZIP_TIME = (2026, 11, 15, 0, 0, 0)
-
-EXPECTED_KERNEL = "6.1.138-android14-11-g0c3d559bcd85-ab14529422"
-EXPECTED_STOCK_AMSS_SHA = "4db7b0e1aa7e4ec071708359c9d0db8d3d7872390cd8e88ffa0bbb30d560bcc8"
-EXPECTED_STOCK_BUILD_ID_SHA = "a3e9bd62646444e1ecbe0f421c95ec46e6caf69a78323efb2f6ebe00e6b2bd8b"
+VERSION = "v1.1.0"
+DEFAULT_ZIP_NAME = f"owly-xos-houji-k6.1-android14-11-{VERSION}.zip"
+FIXED_ZIP_TIME = (2026, 12, 5, 0, 0, 0)
 
 
 def sha256_file(path: Path) -> str:
@@ -91,43 +87,37 @@ def write_zip_bytes(zf: zipfile.ZipFile, arcname: str, data: bytes, mode: int, c
 
 
 def build_share_guide(zip_name: str, zip_sha: str, mishare_sha: str, compat_sha: str) -> str:
-    return f"""# Owly-XOS 小米 14 原生互传高速 AirDrop 模块安装说明（{VERSION}）
+    return f"""# Houji AirDrop 安装说明（{VERSION}）
 
-## 1. 模块文件校验
+## 1. 文件校验
 
 - 文件名：`{zip_name}`
 - SHA-256：`{zip_sha}`
 - 内置组件：
-  - `owly-xos` 高速后端运行时（`owly-awdl` VHT80 2SS MCS9 + 三星提取 `ezif` 多对端硬件 TX A-MPDU 固件 + 经 570 符号 CRC 审计的内核模块 + `XosBridge` AIDL 服务）
-  - 小米 18 Pro Max 提取原厂平台签名 `MIShare.apk`（`5.4.2_20260923_1315`，SHA-256 `{mishare_sha[:16]}...`，无需核心破解即可直接升级系统互传）
-  - `Owly-XOS 小米互传兼容` LSPosed 模块（`org.houji.xoscompat`，SHA-256 `{compat_sha[:16]}...`，已声明默认推荐作用域）
+  - `Houji AirDrop` 后端运行时与内核模块
+  - 原厂平台签名 `MIShare.apk`（SHA-256 `{mishare_sha[:16]}...`，若系统已安装更高版本会自动保留）
+  - `Houji AirDrop` LSPosed 模块（`org.houji.xoscompat`，SHA-256 `{compat_sha[:16]}...`）
 
-## 2. 严格设备、系统与内核要求（刷入时自动校验，不匹配会安全中止）
+## 2. 环境要求
 
-| 检查项 | 要求值 | 查看方式 / 说明 |
-|---|---|---|
-| 机型代号 | **小米 14（`houji`，如 `23127PN0CC`）** | 不支持 14 Pro（`shennong`）/ 14 Ultra（`aurora`） |
-| 系统版本 | **澎湃 HyperOS 3（Android 16，SDK 36）** | 实测基准版本：**`OS3.0.307.0.WNCCNXM`** |
-| 内核版本（`uname -r`） | **`{EXPECTED_KERNEL}`** | 设置 → 我的设备 → 全部参数与信息 → 内核版本（必须完全一致） |
-| 原厂 WLAN 驱动 Build-ID | `{EXPECTED_STOCK_BUILD_ID_SHA}` | `/sys/module/qca_cld3_kiwi_v2/notes/.note.gnu.build-id` SHA-256 |
-| 原厂 WLAN 固件哈希 | `{EXPECTED_STOCK_AMSS_SHA}` | `/vendor/firmware_mnt/image/kiwi/amss20.bin` SHA-256 |
-| Root 与框架要求 | **KernelSU**（或 APatch / Magisk）+ **Zygisk + LSPosed** | 模块使用 `skip_mount`，**不需要** OverlayFS / `magic_mount` 元模块，也**不需要**核心破解（CorePatch） |
+| 检查项 | 要求 |
+|---|---|
+| 机型 | 小米 14（`houji`） |
+| 系统 | 澎湃 HyperOS 3 / 4（Android 16+，SDK ≥ 36） |
+| 内核 | `6.1.*-android14-11-*`（刷入与开机自动校验内核兼容性） |
+| Root | KernelSU / APatch / Magisk + Zygisk + LSPosed |
 
-> 安全保护：若日后系统 OTA 升级导致内核版本或原厂 WLAN 驱动发生变化，开机守护 `service.sh` 会自动检测到版本不匹配并**安全停用**（不会加载 `.ko` 模块，无卡开机风险）。
+> 若系统升级导致内核或符号不兼容，模块会自动停用，无卡开机风险。
 
-## 3. 三步安装流程
+## 3. 安装步骤
 
-1. **刷入模块**：保持手机普通 Wi-Fi 开启（且未处于互传状态），打开 **KernelSU（或 APatch / Magisk）管理器** → 模块 → 从本地安装 `{zip_name}`（模块会自动校验内核与固件、升级原厂签名 `MIShare.apk`、安装 `Owly-XOS-Compat.apk` 并部署后台守护）。
-2. **启用 LSPosed 模块**：打开 **LSPosed 管理器** → 模块 → 开启 **「Owly-XOS 小米互传兼容」**。
-   - 模块已内置默认推荐作用域，首次开启会自动勾选 **`小米互传`（`com.miui.mishare.connectivity`）** 与 **`Intent Resolver / 系统分享`（`com.android.intentresolver`）**，保持这两个勾选即可（切勿勾选 `系统框架 android`）。
-3. **重启手机**：重启一次使 LSPosed Hook 对系统分享与小米互传完整生效。
+1. 打开 **KernelSU（或 APatch / Magisk）** → 模块 → 本地安装 `{zip_name}`。
+2. 打开 **LSPosed** → 模块 → 启用 **「Houji AirDrop」**（保持默认勾选的 `小米互传` 与 `Intent Resolver`）。
+3. 重启手机后即可在控制中心与相册直接与 Apple 设备隔空投送。
 
-## 4. 使用说明与注意事项
+## 4. 卸载方法
 
-- **接收 Apple 设备文件**：下拉控制中心开启「小米互传」（并在互传设置中允许「所有人」发现），Apple 设备隔空投送即可在约 1.5–6 秒内搜到小米 14 并高速投送（小米超级岛弹窗接收）。
-- **向 Apple 设备发送文件**：在系统相册或文件管理点击分享 → 选择顶栏「小米互传」或应用列表中的「隔空投送 / 小米互传」，搜索到 Apple 设备头像后点击发送。
-- **无线电独占与自动重连**：在互传收发会话开启期间，`owly-xos` 会暂时接管无线电运行于 5 GHz 149 信道 VHT80 2SS 高速模式；关闭互传或收发结束后约 3–5 秒会自动恢复原厂驱动并重连原 Wi-Fi。
-- **卸载方法**：在 KernelSU / Magisk 中直接移除模块并重启，并在桌面/应用管理中卸载 `Owly-XOS 小米互传兼容` 即可（如需回退系统自带旧版小米互传，可在系统应用管理中对「小米互传」点击「卸载更新」）。
+在 KernelSU / Magisk 中移除模块并重启，并在应用管理中卸载 `Houji AirDrop` 即可。
 """
 
 
@@ -190,6 +180,7 @@ def main() -> None:
     payload_sources: dict[str, tuple[Path, int, bool]] = {
         "xos-bridge.zip": (xos_bridge_zip, 0o644, False),
         "bridge-supervisor.sh": (HERE / "bridge-supervisor.sh", 0o755, True),
+        "check-ko-crc.sh": (HERE / "check-ko-crc.sh", 0o755, True),
         "radio.sh": (HERE / "radio.sh", 0o755, True),
         "owly-xosd": (xosd_bin, 0o755, True),
         "wonder-init": (wonder_init_bin, 0o755, True),

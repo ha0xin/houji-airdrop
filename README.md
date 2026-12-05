@@ -70,13 +70,13 @@
 | 无线固件 | 三星 SM-S928B 官方 `S928BXXU6EZIF` 的 `amss20.bin` |
 | Apple 对端 | macOS 测试端（原生 `awdl0`）及 iOS 测试手机（原生隔空投送）；个人硬件标识已移除 |
 
-实验模块的 vermagic 前缀为 `6.1.68`，与手机运行内核不同；本项目通过 567 个导出符号 CRC/ABI 审计及实机装载验证兼容性。详见[驱动构建说明](docs/airdrop/06-driver-build.md)。
+实验模块的 vermagic 前缀为 `6.1.68`，与手机运行内核不同；主线 `owly-xos` 模块（`audit-f2-f6-f10.json`）已完成 **570 个导出符号 CRC/ABI 审计**（暂缓的独立 App 路线保留原 `567` 符号清单），均经实机装载验证兼容性。详见[驱动构建说明](docs/airdrop/06-driver-build.md)。
 
-### 最近一次测试：小米原生互传 + Owly-XOS 高速后端
+### 测试进度与近期演化（截至 `main` `353a076`）
 
-2026-11-15，[`runtime/owly-xos`](runtime/owly-xos/README.zh-CN.md) 通过 AIDL `XosBridge` + `owly-awdl`（L2 TAP `xos0`）替代小米闭源 `libxos.so`，并通过内核 `pt_remote_multi=1` 动态远端槽位与用户态 `KernelPeerSync` 解锁官方 `ezif-amss20.bin` **免预绑定多对端硬件 TX A-MPDU** 与 `pt_remote_rx_window=256` REO MSDU-buffer RX。
+2026-11-15，[`runtime/owly-xos`](runtime/owly-xos/README.zh-CN.md) 通过 AIDL `XosBridge` + `owly-awdl`（L2 TAP `xos0`）替代小米闭源 `libxos.so`，并通过内核 `pt_remote_multi=1` 动态远端槽位与用户态 `KernelPeerSync` 解锁官方 `ezif-amss20.bin` **免预绑定多对端硬件 TX A-MPDU** 与 `pt_remote_rx_window=256` REO MSDU-buffer RX；随后 `0fd355a` 合入 R1–R9 延迟修复与 F2/F6/F10（570 符号审计），在 `1 GiB`（`1,073,741,824 B`）原版 `MIShare` 接收回归中将用时从 `188.01 s`（`5.71 MB/s`）缩至 **`43.569 s`**（`PERF_TRANSFER` **`24.64 MB/s`**，硬件 `NO_ACK` 由 `38.22%–43.11%` 降至 **`1.46%`**，详见[第 36 篇回归报告](docs/airdrop/36-rx-no-ack-fix-and-verification.md)）。
 
-#### 1. 裸链路 16 MiB TCP 吞吐对比（信道 149，`xos0` ↔ Mac `awdl0`）
+#### 1. 裸链路 16 MiB TCP 吞吐对比（信道 149，`xos0` ↔ Mac `awdl0`，2026-11-15）
 
 | 方向 | 小米 XOS `libxos.so` | 旧 `dzf2.bin` 软件 A-MSDU | 当前 `Owly-XOS` | 对比 `libxos.so` 提升 |
 |---|---:|---:|---:|---:|
@@ -101,12 +101,17 @@
   - 3 个 AWDL 节点在场 `win=256` 实测：切入双包 A-MSDU 后 `7.91s` 收完剩余 `102.87 MB`（阶段均速 **`13.00 MB/s`**、双块窗口 **`23.56 MB/s`**、单块峰值 **`29.54 MB/s`**）；全程交付 `114,598` 个 IPv6 包，`OWLY_RX_GAPS` `matched=37,093 missing=0 host_delayed=0`（平均每 PPDU `16.1` 个 A-MSDU 大帧），全链路 `dropped=0`。
 - **安全边界与恢复**：全程保持 Android 16 SELinux `Enforcing`；关闭互传会话后自动执行 `pt_remote_peer_ctl` `clear` 与 `pt_release` 卸载实验模块，并在 3–5 秒内重连原厂 `5 GHz` Wi-Fi（`STOCK_RESTORED`）。
 
-以上实测使用的无线配置为：
+#### 3. 数据面升级与阶段校准对比（2026-11-17～18，`353a076`）
+
+- **`353a076` 数据面与调度改造**：`xos0` 启用 TX `IFF_VNET_HDR` + `TUNSETOFFLOAD(CSUM | TSO6)`（用户态拆解 64 KB IPv6/TCP 大段），`wonder0` 启用 **`TPACKET_V2` mmap 接收环**（`16 KiB × 2048` 帧）与 **`sendmmsg`** 批量发送，`owly-awdl` 启用 RX 切片借用、R3 `takes_outbound()` `timer_due` 配额重置及 R6/NDP 修复（注：TSO6 分段与 RX `ZERO_VNET_HDR` 写 TAP 仍保有拷贝/待卸载项）。
+- **校准后的裸 TCP 对照**（`connect()` 后计时，`0fd355a` 1 轮 vs `353a076` 两轮合并）：小米→Mac `16 MiB` `86.98 → 71.48 Mbps` / `64 MiB` `345.00 → 347.14 Mbps`；Mac→小米 `16 MiB` `208.09 → 236.69 Mbps` / `64 MiB` `180.37 → 302.90 Mbps`。当前配置 PHY 上限为 `866.7 Mbps`（VHT80 2SS MCS9 SGI），下一阶段条件化工程目标为 `500–650 Mbps`；具体限额排查、长稳同步观测计划与跨信道（`149 ↔ 44`）调研结论见 [最新交接](docs/HANDOVER.md) 与 [OWLY-XOS-TODO](docs/OWLY-XOS-TODO.md)。
+
+以上最新主线配置为：
 
 - 固定信道 149（5745 MHz），`pt_exclusive=1` 会话期独占无线电，VHT（802.11ac）80 MHz、2 条空间流（2SS）、MCS9、短保护间隔（SGI）；
-- 用户态软件 A-MSDU 合包（`OWLY_COALESCE_US=1000`）+ `HOUJI_OWLY_TX_ADDBA=1` 配合 `ezif` 固件 `wire_506_passthru_ampdu=1` 硬件 TX A-MPDU 聚合；
+- `xos0` TAP TX `IFF_VNET_HDR`/TSO6 + 软件 A-MSDU（`OWLY_COALESCE_US=1000`）+ `HOUJI_OWLY_TX_ADDBA=2` 配合 `ezif` 固件 `wire_506_passthru_ampdu=1` 硬件 TX A-MPDU 聚合与 `pt_dynamic_rate=1` / `pt_single_ring=0` / `pt_tx_backpressure=1`；
 - `pt_remote_multi=1` 动态多对端远端 peer 槽位（最多 8 台对端，无需 `insmod` 预填 MAC），`pt_remote_reo=2`，TID 0 REO 接收窗口 `256`；
-- `pt_rx_msdu_buf=1` + `pt_rx_ezif_marked=1` MSDU-buffer RX 适配。
+- `pt_rx_msdu_buf=1` + `pt_rx_ezif_marked=1` MSDU-buffer RX 适配（用户态 `TPACKET_V2` 2048 帧环收包 + `sendmmsg` 提交）。
 
 ## 工作原理
 
@@ -207,7 +212,7 @@ houji-airdrop/
 └── archive/             首次导入清理说明与早期构建归档参考
 ```
 
-`install.py` 安装入口现通过 `clients/owly-app/runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）解析闭源输入，与构建脚本解耦。
+主线 `runtime/owly-xos/install.py` 与暂缓分支 `clients/owly-app/install.py` 均通过各自的 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）解析闭源输入，与构建脚本解耦。
 
 [交接入口](docs/HANDOVER.md)说明近期变更及后续边界；[架构说明](docs/architecture/overview.md)区分两条互传前端的实现。`runtime/owly-xos/` 与 `runtime/owly-app/` 共享锁与模块恢复门禁，保证双前端互斥安全切换。
 

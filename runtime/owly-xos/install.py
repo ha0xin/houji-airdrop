@@ -14,8 +14,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DIST_DIR = HERE / "dist"
 
-STOCK_AMSS_SHA = "4db7b0e1aa7e4ec071708359c9d0db8d3d7872390cd8e88ffa0bbb30d560bcc8"
-STOCK_NOTE_SHA = "a3e9bd62646444e1ecbe0f421c95ec46e6caf69a78323efb2f6ebe00e6b2bd8b"
+EZIF_SHA = "37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f"
 
 MANIFEST = json.loads((HERE / "runtime-manifest.json").read_text())
 AUDIT = json.loads((REPO / MANIFEST["audit_file"]).read_text())
@@ -79,10 +78,14 @@ test ! -e /sys/class/net/xos0
 test ! -e /data/local/tmp/owly-app/state/saved.env
 test ! -e /data/local/tmp/xos/native/saved.env
 test ! -e /data/local/tmp/xos/owly/state/saved.env
-test "$(getprop sys.xos.exclusive)" = 0
-echo '{STOCK_NOTE_SHA}  /sys/module/qca_cld3_kiwi_v2/notes/.note.gnu.build-id' | sha256sum -c -
-echo '{STOCK_AMSS_SHA}  /vendor/firmware_mnt/image/kiwi/amss20.bin' | sha256sum -c -
-! ip -6 rule show | grep -qE '^1087[012]:'
+case "$(getprop sys.xos.exclusive)" in ''|0) ;; *) exit 1 ;; esac
+test ! -e /sys/module/qca_cld3_kiwi_v2/parameters/pt_exclusive
+test -r /sys/module/qca_cld3_kiwi_v2/notes/.note.gnu.build-id
+if grep -q ' /vendor/firmware_mnt/image/kiwi/amss20.bin ' /proc/1/mountinfo; then exit 1; fi
+cur_amss=$(sha256sum /vendor/firmware_mnt/image/kiwi/amss20.bin | awk '{{print $1}}')
+test -n "$cur_amss"
+test "$cur_amss" != '{EZIF_SHA}'
+if ip -6 rule show | grep -qE '^1087[012]:'; then exit 1; fi
 echo STOCK_IDLE_VERIFIED"""
     ).strip()
 
@@ -107,6 +110,7 @@ def resolve_blob(key: str) -> Path:
 files = {
     "xos-bridge.zip": DIST_DIR / "xos-bridge.zip",
     "bridge-supervisor.sh": HERE / "bridge-supervisor.sh",
+    "check-ko-crc.sh": HERE / "check-ko-crc.sh",
     "radio.sh": HERE / "radio.sh",
     "owly-xosd": DIST_DIR / "owly-xosd",
     "wonder-init": DIST_DIR / "wonder-init",
@@ -122,6 +126,23 @@ for name, path in files.items():
         )
 
 ensure_stock_idle()
+
+# Pre-flight dynamic CRC check in an isolated staging directory BEFORE stopping the existing supervisor or overwriting runtime files.
+crc_stage = "/data/local/tmp/owly-crc-stage"
+try:
+    root(f"rm -rf {crc_stage} && mkdir -p {crc_stage}/radio && chmod 700 {crc_stage}")
+    for rel in (
+        "check-ko-crc.sh",
+        "qca_cld3_kiwi_v2-three-findings.ko",
+        "radio/houji_wonder_bridge.ko",
+        "radio/wonder.ko",
+    ):
+        tmp_push = "/data/local/tmp/xos-owly-crc-push"
+        adb("push", str(files[rel]), tmp_push)
+        root(f"cp {tmp_push} {crc_stage}/{rel} && rm -f {tmp_push}")
+    print(root(f"/system/bin/sh {crc_stage}/check-ko-crc.sh {crc_stage}").strip())
+finally:
+    root(f"rm -rf {crc_stage} /data/local/tmp/xos-owly-crc-push")
 
 native = "/data/local/tmp/xos/native"
 remote = "/data/local/tmp/xos/owly"
@@ -191,6 +212,7 @@ root(
     f"chmod 440 {remote}/radio/amss20.bin && "
     f"chcon u:object_r:firmware_file:s0 {remote}/radio/amss20.bin && "
     f"echo '{hashes['firmware/ezif.bin']}  {remote}/radio/amss20.bin' | sha256sum -c - && "
+    f"cat /proc/sys/kernel/random/boot_id > {remote}/state/crc-verified.boot_id && "
     f"rm -f {remote}/state/sepolicy.boot_id && "
     f"printf 'STOCK_RESTORED\\n' > {remote}/state/status && "
     f"printf 'STOCK_RESTORED\\n' > {native}/status"

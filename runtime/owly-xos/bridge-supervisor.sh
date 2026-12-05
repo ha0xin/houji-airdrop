@@ -22,20 +22,29 @@ pm grant com.miui.mishare.connectivity android.permission.NETWORK_FACTORY >/dev/
 case "$(getprop sys.xos.exclusive)" in
  ''|0) setprop sys.xos.exclusive 0 ;;
 esac
-SEPOLICY_RULE='allow platform_app default_android_service service_manager { find }'
-if test -x /data/adb/ksu/bin/ksud; then
- /data/adb/ksu/bin/ksud sepolicy check "$SEPOLICY_RULE"
- /data/adb/ksu/bin/ksud sepolicy patch "$SEPOLICY_RULE"
-elif test -x /data/adb/ap/bin/magiskpolicy; then
- /data/adb/ap/bin/magiskpolicy --live "$SEPOLICY_RULE"
-elif test -x /data/adb/magisk/magiskpolicy; then
- /data/adb/magisk/magiskpolicy --live "$SEPOLICY_RULE"
-elif command -v magiskpolicy >/dev/null 2>&1; then
- magiskpolicy --live "$SEPOLICY_RULE"
-else
- echo "Missing ksud or magiskpolicy for live SELinux rule" >&2
- exit 1
-fi
+apply_sepolicy() {
+ rule="$1"
+ if test -x /data/adb/ksu/bin/ksud; then
+  /data/adb/ksu/bin/ksud sepolicy check "$rule" >/dev/null 2>&1 || return 1
+  /data/adb/ksu/bin/ksud sepolicy patch "$rule"
+ elif test -x /data/adb/ap/bin/magiskpolicy; then
+  /data/adb/ap/bin/magiskpolicy --live "$rule"
+ elif test -x /data/adb/magisk/magiskpolicy; then
+  /data/adb/magisk/magiskpolicy --live "$rule"
+ elif command -v magiskpolicy >/dev/null 2>&1; then
+  magiskpolicy --live "$rule"
+ else
+  echo "Missing ksud or magiskpolicy for live SELinux rule" >&2
+  exit 1
+ fi
+}
+patched_any=0
+for app_dom in platform_app platform_app_35 platform_app_36 platform_app_37; do
+ if apply_sepolicy "allow $app_dom default_android_service service_manager { find }"; then
+  patched_any=1
+ fi
+done
+test "$patched_any" = 1
 boot_id=$(cat /proc/sys/kernel/random/boot_id)
 if test "$(cat "$OWLY_XOS/state/sepolicy.boot_id" 2>/dev/null || true)" != "$boot_id"; then
  for dom in ksu magisk su; do
