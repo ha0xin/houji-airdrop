@@ -23,7 +23,7 @@ radio.sh (enter / restore + 退出快照 & Wi-Fi 重连恢复 + 独占锁，实�
     │ pt_tx_ampdu=1, pt_dynamic_rate=1, pt_single_ring=0, pt_tx_backpressure=1,
     │ pt_rx_msdu_buf=1, pt_rx_ezif_marked=1, pt_remote_reo=2 win=256)
     ▼
-owly-xosd xos0 amsdu ack (纯 L2 守护，零独立 App 依赖；HOUJI_OWLY_TX_ADDBA=2, max_peers=8, fast_discovery=true)
+owly-xosd xos0 amsdu ack (L2 守护；HOUJI_OWLY_TX_ADDBA=2, max_peers=8, fast_discovery=true)
     ├── wonder0 TX/RX 数据面 (TPACKET_V2 16 KiB×2048 mmap 环 / RecvmmsgRx 回退 + sendmmsg batch=32, TX 池 128..512)
     ├── owly-awdl fast_discovery + RX 切片借用解析 (AIR_DRAIN_BATCH=256, DRAIN_BATCH=64, 64 帧/2 ms 冲刷预算)
     ├── KernelPeerSync 异步写 sysfs pt_remote_peer_ctl (add/del/clear + F6 动态速率 caps)
@@ -104,7 +104,7 @@ owly-xosd xos0 amsdu ack (纯 L2 守护，零独立 App 依赖；HOUJI_OWLY_TX_A
 
 ## 构建、直连部署与 KernelSU 模块打包
 
-`owly-xos` 构建过程完全自包含，**不依赖 `clients/owly-app`（独立 App）**；原生守护 `owly-xosd` 直接从 [`native/houji-runner/`](../../native/houji-runner/) 构建（仅链接 L2 `owly-awdl`，体积约 `1.6 MB`），清单由本目录 [`runtime-manifest.json`](runtime-manifest.json) 独立定义。需按 [BYOB 输入说明](../../docs/guides/byob.md) 与 [构建说明](../../docs/guides/building.md) 准备好工具链及 `blobs/local/`。
+原生守护 `owly-xosd` 从 [`native/houji-runner/`](../../native/houji-runner/) 构建（链接 L2 `owly-awdl`，体积约 `1.6 MB`），外部闭源输入清单定义在 [`runtime-manifest.json`](runtime-manifest.json)。需按 [BYOB 输入说明](../../docs/guides/byob.md) 与 [构建说明](../../docs/guides/building.md) 准备好工具链及 `blobs/local/`。
 
 ```sh
 # 1. 一键构建 owly-xosd、wonder-init、xos-bridge.zip 与 Owly-XOS-Compat.apk（全部输出至 runtime/owly-xos/dist/）

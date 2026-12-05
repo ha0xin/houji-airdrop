@@ -145,10 +145,10 @@ A-MSDU 将多个数据单元装入一个 MPDU；A-MPDU 则由硬件将多个 MPD
 **BYOB（自行提供外部输入）**：驱动编译需要 MiCode 原始 kernel/WLAN 源码归档和 Android Clang；用户态与 App 需要 Rust、NDK、SDK/JDK。手机运行另需自行提取三星 `ezif` 固件（主线 `owly-xos` 打包还需提供原厂平台签名 `MIShare.apk`），详见 [BYOB 清单](docs/guides/byob.md)。闭源系统包不随源码提供。
 
 ```sh
-# 1. 在 Linux x86_64 上配置 BYOB 源码归档和 Clang 后构建三个驱动模块（直接基于 driver/，无 third_party 依赖）
+# 1. 在 Linux x86_64 上配置 BYOB 源码归档和 Clang 后构建三个驱动模块
 bash scripts/build-driver.sh
 
-# 2a. 一键构建主线 Owly-XOS（owly-xosd、wonder-init、xos-bridge.zip、Owly-XOS-Compat.apk，零独立 App 依赖）并打包 KernelSU 模块
+# 2a. 构建主线 Owly-XOS（owly-xosd、wonder-init、xos-bridge.zip、Owly-XOS-Compat.apk）并打包 KernelSU 模块
 ANDROID_NDK_HOME=/path/to/android-ndk \
 ANDROID_HOME=/path/to/android-sdk \
 BUILD_TOOLS=/path/to/android-sdk/build-tools/35.0.0 \
@@ -199,7 +199,7 @@ python3 runtime/owly-app/build-radio.py
 
 ```text
 houji-airdrop/
-├── driver/              自包含驱动源码与配置（单一合并 wlan/、bridge/、wonder/、configs/、sources.json）
+├── driver/              驱动源码与配置（wlan/、bridge/、wonder/、configs/、sources.json）
 ├── native/              公共原生协议栈与无线守护（owly/、houji-runner/ -> owly-xosd、wonder-init/）
 ├── runtime/owly-xos/    小米互传原生前端的高速 xos0 桥接、LSPosed 兼容模块与 KSU 打包器（主线）
 ├── runtime/owly-app/    独立 App 路线 root 会话与无线恢复脚本（暂缓）
@@ -210,7 +210,7 @@ houji-airdrop/
 └── docs/                当前状态、交接、架构、构建说明、TODO 与主线实测报告（34–36）
 ```
 
-主线 `runtime/owly-xos/install.py` 与暂缓分支 `clients/owly-app/install.py` 均通过各自的 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）解析闭源输入，与构建脚本解耦。
+`runtime/owly-xos/install.py` 与 `clients/owly-app/install.py` 各自通过 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）读取闭源输入。
 
 [交接入口](docs/HANDOVER.md)说明近期变更及后续边界。`runtime/owly-xos/` 与 `runtime/owly-app/` 共享锁与模块恢复门禁，保证双前端互斥安全切换。
 
