@@ -17,10 +17,9 @@ W=/sys/module/qca_cld3_kiwi_v2
 AMSS=/vendor/firmware_mnt/image/kiwi/amss20.bin
 STOCK=/vendor_dlkm/lib/modules/qca_cld3_kiwi_v2.ko
 PCI=/sys/bus/pci/devices/0000:01:00.0/power/control
-CANDIDATE=37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f
-QCA_SHA=e425dbfa4a07e8abe786300efd8e2c873025c7d5f925f4e19e9b461f9e8d8344
-BRIDGE_SHA=0ab5c986cac01f8b6bb9eefd38088bd350a2fc68ea1a3efeff478b88b4e74ead
-WONDER_SHA=24ca5401ea776069c273260eb0521c3783574710a616a4bae6a50407b019f2b1
+test -r "$R/blobs.env"
+. "$R/blobs.env"
+test -n "${CANDIDATE:-}" && test -n "${QCA_SHA:-}" && test -n "${BRIDGE_SHA:-}" && test -n "${WONDER_SHA:-}"
 TABLE=10074
 IFACE=xos0
 

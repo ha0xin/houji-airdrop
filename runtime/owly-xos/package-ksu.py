@@ -209,7 +209,16 @@ def main() -> None:
         if not src.is_file():
             raise SystemExit(f"Missing KSU template {arc}: {src}")
 
+    blobs_env_bytes = (
+        f"EXPECTED_EZIF_SHA={manifest['blobs']['ezif']['sha256']}\n"
+        f"CANDIDATE={manifest['blobs']['ezif']['sha256']}\n"
+        f"QCA_SHA={manifest['blobs']['qca_cld3_kiwi_v2']['sha256']}\n"
+        f"BRIDGE_SHA={manifest['blobs']['houji_wonder_bridge']['sha256']}\n"
+        f"WONDER_SHA={manifest['blobs']['wonder']['sha256']}\n"
+    ).encode()
+
     payload_hashes = {name: sha256_file(src) for name, (src, _, _) in payload_sources.items()}
+    payload_hashes["blobs.env"] = hashlib.sha256(blobs_env_bytes).hexdigest()
     installation_sha_text = "".join(f"{sha}  {name}\n" for name, sha in sorted(payload_hashes.items()))
 
     mishare_sha = sha256_file(mishare_apk)
@@ -226,6 +235,7 @@ def main() -> None:
             write_zip_bytes(zf, arc, src.read_bytes(), mode, compress=True)
         for name, (src, mode, compress) in sorted(payload_sources.items()):
             write_zip_bytes(zf, f"payload/{name}", src.read_bytes(), mode, compress=compress)
+        write_zip_bytes(zf, "payload/blobs.env", blobs_env_bytes, 0o644, compress=True)
         write_zip_bytes(zf, "payload/installation.sha256", installation_sha_text.encode(), 0o644, compress=True)
         write_zip_bytes(zf, "apks/MIShare.apk", mishare_apk.read_bytes(), 0o644, compress=False)
         write_zip_bytes(zf, "apks/Owly-XOS-Compat.apk", compat_apk.read_bytes(), 0o644, compress=False)

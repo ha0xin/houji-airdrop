@@ -14,11 +14,10 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DIST_DIR = HERE / "dist"
 
-EZIF_SHA = "37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f"
-
 MANIFEST = json.loads((HERE / "runtime-manifest.json").read_text())
 AUDIT = json.loads((REPO / MANIFEST["audit_file"]).read_text())
 BLOBS_DIR = Path(os.environ.get("HOUJI_BLOBS_DIR", str(REPO / "blobs/local")))
+EZIF_SHA = MANIFEST["blobs"]["ezif"]["sha256"]
 
 assert MANIFEST["blobs"]["qca_cld3_kiwi_v2"]["sha256"] == AUDIT["candidate_sha256"]
 assert int(MANIFEST["audit_import_count"]) == int(AUDIT["candidate_import_count"]) == 570
@@ -211,8 +210,19 @@ exit 1"""
 finally:
     root(f"rm -rf {crc_stage} /data/local/tmp/xos-owly-crc-push /data/local/tmp/xos-owly-stage")
 
+blobs_env_text = (
+    f"EXPECTED_EZIF_SHA={MANIFEST['blobs']['ezif']['sha256']}\n"
+    f"CANDIDATE={MANIFEST['blobs']['ezif']['sha256']}\n"
+    f"QCA_SHA={MANIFEST['blobs']['qca_cld3_kiwi_v2']['sha256']}\n"
+    f"BRIDGE_SHA={MANIFEST['blobs']['houji_wonder_bridge']['sha256']}\n"
+    f"WONDER_SHA={MANIFEST['blobs']['wonder']['sha256']}\n"
+)
+hashes["blobs.env"] = hashlib.sha256(blobs_env_text.encode()).hexdigest()
+
 manifest_text = "".join(f"{sha}  {name}\n" for name, sha in sorted(hashes.items()))
 root(
+    f"printf %s {shlex.quote(blobs_env_text)} > {remote}/blobs.env && "
+    f"chmod 600 {remote}/blobs.env && "
     f"printf %s {shlex.quote(manifest_text)} > {remote}/installation.sha256 && "
     f"rm -f {remote}/radio/amss20.bin && "
     f"cp {remote}/firmware/ezif.bin {remote}/radio/amss20.bin && "

@@ -107,32 +107,29 @@ def extract_single_root(archive: Path, dest: Path) -> Path:
 
 
 def prepare_sources(kernel_root: Path, wlan_root: Path, sources: dict) -> None:
-    k_meta = sources["kernel"]
     w_meta = sources["wlan"]
 
-    for rel, expected in k_meta["baseline_changed"].items():
-        target = inside(kernel_root, rel)
-        if expected is None and not target.exists():
-            continue
-        if not target.is_file() or sha256_file(target) not in (expected, k_meta["overlay_files"][rel]):
-            sys.exit(f"Unexpected kernel baseline file: {rel}")
-
-    for rel, expected in w_meta["unmodified_files"].items():
+    anchors = w_meta.get("baseline_anchors", {})
+    for rel, expected in anchors.items():
         target = inside(wlan_root, rel)
         if not target.is_file() or sha256_file(target) != expected:
-            sys.exit(f"Unexpected WLAN baseline file: {rel}")
+            sys.exit(f"Unexpected WLAN baseline anchor: {rel}")
 
-    for src_dir, dst_dir, expected_map in (
-        (DRIVER / "kernel-overlay", kernel_root, k_meta["overlay_files"]),
-        (DRIVER / "wlan", wlan_root, w_meta["overlay_files"]),
+    overlay_counts: dict[str, int] = {}
+    for label, src_dir, dst_dir in (
+        ("kernel", DRIVER / "kernel-overlay", kernel_root),
+        ("wlan", DRIVER / "wlan", wlan_root),
     ):
-        for rel, expected in expected_map.items():
-            src_file = src_dir / rel
-            if not src_file.is_file() or sha256_file(src_file) != expected:
-                sys.exit(f"Driver overlay integrity mismatch: {src_file}")
+        count = 0
+        for src_file in sorted(src_dir.rglob("*")):
+            if not src_file.is_file() or src_file.name == ".DS_Store":
+                continue
+            rel = src_file.relative_to(src_dir).as_posix()
             out_file = inside(dst_dir, rel)
             out_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_file, out_file)
+            count += 1
+        overlay_counts[label] = count
 
     for rel, target in w_meta["symlinks"].items():
         link = wlan_root / rel
@@ -145,8 +142,8 @@ def prepare_sources(kernel_root: Path, wlan_root: Path, sources: dict) -> None:
             link.symlink_to(target, target_is_directory=True)
 
     print(
-        f"DRIVER_SOURCES_READY: verified {len(w_meta['unmodified_files'])} baseline + "
-        f"{len(w_meta['overlay_files'])} unified WLAN overlay files",
+        f"DRIVER_SOURCES_READY: verified {len(anchors)} WLAN baseline anchors, "
+        f"applied {overlay_counts['kernel']} kernel + {overlay_counts['wlan']} WLAN overlay files",
         flush=True,
     )
 

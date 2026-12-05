@@ -3,8 +3,10 @@
 
 EXPECTED_DEVICE="houji"
 MIN_SDK=36
-EXPECTED_EZIF_SHA="37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f"
 TARGET_MISHARE_VC=50402
+[ -r "$MODPATH/payload/blobs.env" ] || abort "! 缺少 payload/blobs.env"
+. "$MODPATH/payload/blobs.env"
+[ -n "${EXPECTED_EZIF_SHA:-}" ] || abort "! payload/blobs.env 缺少 EXPECTED_EZIF_SHA"
 
 NATIVE_DIR="/data/local/tmp/xos/native"
 RUNTIME_DIR="/data/local/tmp/xos/owly"

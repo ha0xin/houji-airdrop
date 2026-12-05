@@ -2,7 +2,9 @@
 # Boot-time supervisor for Owly-XOS AIDL bridge with strict kernel/driver safety gate.
 
 MODDIR="${0%/*}"
-EXPECTED_EZIF_SHA="37d409044902fb5e4eb47aff5c543adb0dfd6a56e4e38ff723feb823bc8b522f"
+[ -r "$MODDIR/payload/blobs.env" ] || exit 1
+. "$MODDIR/payload/blobs.env"
+[ -n "${EXPECTED_EZIF_SHA:-}" ] || exit 1
 BASE_DESC="为小米 14 提供系统原生小米互传的 Apple 隔空投送支持。"
 
 NATIVE_DIR="/data/local/tmp/xos/native"
