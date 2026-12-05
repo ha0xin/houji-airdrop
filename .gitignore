@@ -33,38 +33,6 @@ build/
 # Canonical paths after repository organization.
 /dist/
 .env
-/experiments/three-findings-validation/qca_cld3_kiwi_v2-three-findings.ko
-/experiments/three-findings-validation/dist/wonder-init
-/experiments/three-findings-validation/dist/houji-owly
-/experiments/three-findings-validation/dist/owly-hashprobe
-/experiments/three-findings-validation/runs/coexist-5g40-smoke-20261111/kernel-before-stop.txt
-/experiments/three-findings-validation/runs/coexist-5g40-smoke-20261111/kernel-before-stop.bin
-/experiments/three-findings-validation/runs/coexist-5g40-smoke-v2-20261111/kernel-before-stop.txt
-/experiments/three-findings-validation/runs/coexist-5g40-smoke-v2-20261111/kernel-before-stop.bin
-/experiments/three-findings-validation/runs/coexist-marked-16m-20261111/kernel-before-stop.txt
-/experiments/three-findings-validation/runs/coexist-marked-16m-20261111/kernel-before-stop.bin
-/experiments/three-findings-validation/runs/coexist-5g40-16m-20261111/kernel-before-stop.txt
-/experiments/three-findings-validation/runs/coexist-5g40-16m-20261111/kernel-before-stop.bin
-/experiments/three-findings-validation/runs/coexist-marked-smoke-20261111/kernel-before-stop.txt
-/experiments/three-findings-validation/runs/coexist-marked-smoke-20261111/kernel-before-stop.bin
-/experiments/three-findings-validation/runs/ezif-firmware-20261111-retry/failure-dmesg-full.txt
-/experiments/three-findings-validation/runs/ezif-firmware-20261111/failure-dmesg-full.txt
-/experiments/sta-coexist/artifacts/6336dfe17e69/qca_cld3_kiwi_v2-three-findings.ko
-/experiments/sta-coexist/artifacts/dc6b21e494bd/qca_cld3_kiwi_v2-three-findings.ko
-/experiments/sta-coexist/evidence/stock-5g-disconnect/wifi.txt
-/experiments/sta-coexist/evidence/stock-5g-disconnect/wifi-after-slave-off.txt
-/experiments/sta-coexist/evidence/stock-5g-disconnect/wifi-dump-after-reset.txt
-/experiments/sta-coexist/evidence/stock-5g-disconnect/kernel.txt
-/experiments/xos-fifo/rotate-full-evidence.log
-/clients/owly-app/dist/houji-owly-app
-/clients/owly-app/dist/Owly-AirDrop.apk
-/clients/owly-app/dist/Owly-AirDrop.apk.idsig
-/experiments/device-tests/20261110/rate-lifecycle.log
-/experiments/device-tests/20261110/native-small/mishare-complete.log
-/experiments/device-tests/20261110/native-230mb/mishare-initial.log
-/experiments/tx-ampdu-investigation/ezif-all.txt
-/experiments/tx-ampdu-investigation/firmware-acquisition/official-ezif-artifacts/ezif-official-fwd-amss20.bin
-/experiments/tx-ampdu-investigation/firmware-acquisition/official-ezif-artifacts/ezif-official-fwd-qca_cld3_kiwi_v2.ko
 /blobs/local/
 
 # App build outputs (including the native wonder-init helper).

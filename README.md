@@ -70,7 +70,7 @@
 | 无线固件 | 三星 SM-S928B 官方 `S928BXXU6EZIF` 的 `amss20.bin` |
 | Apple 对端 | macOS 测试端（原生 `awdl0`）及 iOS 测试手机（原生隔空投送）；个人硬件标识已移除 |
 
-实验模块的 vermagic 前缀为 `6.1.68`，与手机运行内核不同；主线 `owly-xos` 模块（`audit-f2-f6-f10.json`）已完成 **570 个导出符号 CRC/ABI 审计**（暂缓的独立 App 路线保留原 `567` 符号清单），均经实机装载验证兼容性。详见[驱动构建说明](docs/airdrop/06-driver-build.md)。
+实验模块的 vermagic 前缀为 `6.1.68`，与手机运行内核不同；主线 `owly-xos` 模块（`audit-f2-f6-f10.json`）已完成 **570 个导出符号 CRC/ABI 审计**（暂缓的独立 App 路线保留原 `567` 符号清单），均经实机装载验证兼容性，且运行时自带动态 `__versions` 符号 CRC 校验。详见[独立构建指南](docs/guides/building.md)。
 
 ### 测试进度与近期演化（截至 `main` `353a076`）
 
@@ -190,10 +190,10 @@ python3 runtime/owly-app/build-radio.py
 
 ## 从这里开始审阅
 
-1. [审阅导航与目录用途](docs/INDEX.md)：App、驱动、测试、实验报告分别在哪里。
-2. [当前状态与未完成项](docs/STATUS.md)：区分已安装版本和共存实验版本。
+1. [最新交接（HANDOVER）](docs/HANDOVER.md)：近期变更、HyperOS 4 适配与后续边界。
+2. [当前状态与未完成项](docs/STATUS.md)：区分主线 `owly-xos` 与暂缓的独立 App 路线。
 3. [构建依赖与整理边界](docs/guides/building.md)：独立构建入口、BYOB 输入与构建验证边界。
-4. [隐私与公开范围](docs/PRIVACY.md)：原始日志及导入清单已清理，保留匿名化汇总。
+4. [主线 `owly-xos` 实测报告索引](docs/airdrop/README.md)：第 34–36 篇实机验证与回归报告。
 
 ## 目录结构
 
@@ -205,11 +205,9 @@ houji-airdrop/
 ├── runtime/owly-app/    独立 App 路线 root 会话与无线恢复脚本（暂缓）
 ├── clients/owly-app/    独立 Owly AirDrop App 界面与专属上层协议封装（暂缓）
 ├── scripts/             顶层构建入口（build-driver.sh、build-xos.sh、build-userspace.sh、build-app.sh）
-├── experiments/         实验分支、测试工具和匿名化汇总
 ├── tests/device/        实机验证入口导航
 ├── blobs/               外部固件与模块材料入口（blobs/local/ 被 git 忽略）
-├── docs/                当前状态、交接、架构、构建说明、TODO 与历史调查
-└── archive/             首次导入清理说明与早期构建归档参考
+└── docs/                当前状态、交接、架构、构建说明、TODO 与主线实测报告（34–36）
 ```
 
 主线 `runtime/owly-xos/install.py` 与暂缓分支 `clients/owly-app/install.py` 均通过各自的 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）解析闭源输入，与构建脚本解耦。
@@ -220,4 +218,4 @@ houji-airdrop/
 
 ## 隐私与测试记录
 
-本仓库已移除个人路径、设备标识和原始设备日志；保留匿名化的性能汇总及构建所需的目标型号信息。详见[隐私清理说明](docs/PRIVACY.md)。实机脚本需要自行配置 `ANDROID_SERIAL` 和对端连接参数。
+本仓库已移除个人路径、设备标识和原始设备日志；保留匿名化的性能汇总及构建所需的目标型号信息。实机脚本需要自行配置 `ANDROID_SERIAL` 和对端连接参数。

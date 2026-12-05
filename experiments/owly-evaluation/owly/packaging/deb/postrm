@@ -1,9 +1,0 @@
-#!/bin/sh
-set -e
-
-# So systemd forgets owlyd's unit.
-if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-  systemctl daemon-reload || true
-fi
-
-exit 0

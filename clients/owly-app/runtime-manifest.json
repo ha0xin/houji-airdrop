@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "audit_file": "experiments/three-findings-validation/audit-three-findings.json",
+  "audit_file": "clients/owly-app/audit-three-findings.json",
   "audit_import_count": 567,
   "blobs": {
     "qca_cld3_kiwi_v2": {
