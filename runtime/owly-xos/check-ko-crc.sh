@@ -59,7 +59,6 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 REF_FILE="$TMP_DIR/ref.crc"
 : > "$REF_FILE"
 for dep in \
-  "$STOCK_KO" \
   "$STOCK_DIR"/*.ko \
   /system_dlkm/lib/modules/*.ko; do
   if [ -r "$dep" ]; then

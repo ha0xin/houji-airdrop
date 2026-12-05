@@ -50,33 +50,12 @@ case "$ACTUAL_KERNEL" in
     ;;
 esac
 
-sync_runtime() {
-  mkdir -p "$NATIVE_DIR" "$RUNTIME_DIR/state" "$RUNTIME_DIR/radio" "$RUNTIME_DIR/firmware"
-  chmod 700 "$NATIVE_DIR" "$RUNTIME_DIR" "$RUNTIME_DIR/state"
-  rm -f "$RUNTIME_DIR/houji-owly-app"
-  cp "$MODDIR/payload/xos-bridge.zip" "$RUNTIME_DIR/xos-bridge.zip"
-  cp "$MODDIR/payload/bridge-supervisor.sh" "$RUNTIME_DIR/bridge-supervisor.sh"
-  cp "$MODDIR/payload/check-ko-crc.sh" "$RUNTIME_DIR/check-ko-crc.sh"
-  cp "$MODDIR/payload/radio.sh" "$RUNTIME_DIR/radio.sh"
-  cp "$MODDIR/payload/owly-xosd" "$RUNTIME_DIR/owly-xosd"
-  cp "$MODDIR/payload/wonder-init" "$RUNTIME_DIR/wonder-init"
-  cp "$MODDIR/payload/qca_cld3_kiwi_v2-three-findings.ko" "$RUNTIME_DIR/qca_cld3_kiwi_v2-three-findings.ko"
-  cp "$MODDIR/payload/firmware/ezif.bin" "$RUNTIME_DIR/firmware/ezif.bin"
-  cp "$MODDIR/payload/radio/houji_wonder_bridge.ko" "$RUNTIME_DIR/radio/houji_wonder_bridge.ko"
-  cp "$MODDIR/payload/radio/wonder.ko" "$RUNTIME_DIR/radio/wonder.ko"
-  cp "$MODDIR/payload/installation.sha256" "$RUNTIME_DIR/installation.sha256"
-  cp "$MODDIR/payload/installation.sha256" "$RUNTIME_DIR/SHA256SUMS"
-  chmod 644 "$RUNTIME_DIR/xos-bridge.zip"
-  chmod 700 "$RUNTIME_DIR/bridge-supervisor.sh" "$RUNTIME_DIR/check-ko-crc.sh" "$RUNTIME_DIR/radio.sh" "$RUNTIME_DIR/owly-xosd" "$RUNTIME_DIR/wonder-init"
-  chmod 600 "$RUNTIME_DIR/qca_cld3_kiwi_v2-three-findings.ko" "$RUNTIME_DIR/firmware/ezif.bin" \
-    "$RUNTIME_DIR/radio/houji_wonder_bridge.ko" "$RUNTIME_DIR/radio/wonder.ko" \
-    "$RUNTIME_DIR/installation.sha256" "$RUNTIME_DIR/SHA256SUMS"
-}
+. "$MODDIR/common.sh"
 
 if [ ! -f "$RUNTIME_DIR/installation.sha256" ] || \
    ! cmp -s "$MODDIR/payload/installation.sha256" "$RUNTIME_DIR/installation.sha256" || \
    ! (cd "$RUNTIME_DIR" && sha256sum -c installation.sha256 >/dev/null 2>&1); then
-  sync_runtime
+  sync_runtime "$MODDIR"
 fi
 
 CRC_OUT="$(/system/bin/sh "$RUNTIME_DIR/check-ko-crc.sh" "$RUNTIME_DIR" 2>&1)" || {

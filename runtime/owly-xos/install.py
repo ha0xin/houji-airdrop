@@ -129,28 +129,28 @@ ensure_stock_idle()
 
 # Pre-flight dynamic CRC check in an isolated staging directory BEFORE stopping the existing supervisor or overwriting runtime files.
 crc_stage = "/data/local/tmp/owly-crc-stage"
-try:
-    root(f"rm -rf {crc_stage} && mkdir -p {crc_stage}/radio && chmod 700 {crc_stage}")
-    for rel in (
-        "check-ko-crc.sh",
-        "qca_cld3_kiwi_v2-three-findings.ko",
-        "radio/houji_wonder_bridge.ko",
-        "radio/wonder.ko",
-    ):
-        tmp_push = "/data/local/tmp/xos-owly-crc-push"
-        adb("push", str(files[rel]), tmp_push)
-        root(f"cp {tmp_push} {crc_stage}/{rel} && rm -f {tmp_push}")
-    print(root(f"/system/bin/sh {crc_stage}/check-ko-crc.sh {crc_stage}").strip())
-finally:
-    root(f"rm -rf {crc_stage} /data/local/tmp/xos-owly-crc-push")
-
+crc_staged_files = (
+    "check-ko-crc.sh",
+    "qca_cld3_kiwi_v2-three-findings.ko",
+    "radio/houji_wonder_bridge.ko",
+    "radio/wonder.ko",
+)
 native = "/data/local/tmp/xos/native"
 remote = "/data/local/tmp/xos/owly"
 busybox = "/data/adb/ksu/bin/busybox"
 
-print(
-    root(
-        f"""set -e
+hashes = {}
+try:
+    root(f"rm -rf {crc_stage} && mkdir -p {crc_stage}/radio && chmod 700 {crc_stage}")
+    for rel in crc_staged_files:
+        tmp_push = "/data/local/tmp/xos-owly-crc-push"
+        adb("push", str(files[rel]), tmp_push)
+        root(f"cp {tmp_push} {crc_stage}/{rel} && rm -f {tmp_push}")
+    print(root(f"/system/bin/sh {crc_stage}/check-ko-crc.sh {crc_stage}").strip())
+
+    print(
+        root(
+            f"""set -e
 test ! -e /data/local/tmp/owly-app/state/saved.env
 test ! -e /data/local/tmp/houji-buildtest-20261110/state/saved.env
 test ! -e {native}/saved.env
@@ -172,40 +172,48 @@ for i in $(seq 1 30); do
 done
 echo SUPERVISOR_STOP_TIMEOUT >&2
 exit 1"""
-    ).strip()
-)
-
-print(ensure_stock_idle())
-root(
-    f"mkdir -p {native} {remote}/state {remote}/radio {remote}/firmware && "
-    f"chmod 700 {native} {remote} {remote}/state && "
-    f"rm -f {remote}/houji-owly-app"
-)
-
-hashes = {}
-for name, path in files.items():
-    staging = "/data/local/tmp/xos-owly-stage"
-    adb("push", str(path), staging)
-    sha = digest(path)
-    hashes[name] = sha
-    if name.endswith((".ko", ".bin")):
-        mode = "600"
-    elif name == "xos-bridge.zip":
-        mode = "644"
-    else:
-        mode = "700"
-    print(
-        root(
-            f"cp {staging} {remote}/{name} && chmod {mode} {remote}/{name} && "
-            f"echo '{sha}  {remote}/{name}' | sha256sum -c -"
         ).strip()
     )
-    adb("shell", "rm", "-f", staging)
+
+    print(ensure_stock_idle())
+    root(
+        f"mkdir -p {native} {remote}/state {remote}/radio {remote}/firmware && "
+        f"chmod 700 {native} {remote} {remote}/state && "
+        f"rm -f {remote}/houji-owly-app"
+    )
+
+    for name, path in files.items():
+        sha = digest(path)
+        hashes[name] = sha
+        if name.endswith((".ko", ".bin")):
+            mode = "600"
+        elif name == "xos-bridge.zip":
+            mode = "644"
+        else:
+            mode = "700"
+        if name in crc_staged_files:
+            print(
+                root(
+                    f"cp {crc_stage}/{name} {remote}/{name} && chmod {mode} {remote}/{name} && "
+                    f"echo '{sha}  {remote}/{name}' | sha256sum -c -"
+                ).strip()
+            )
+        else:
+            staging = "/data/local/tmp/xos-owly-stage"
+            adb("push", str(path), staging)
+            print(
+                root(
+                    f"cp {staging} {remote}/{name} && chmod {mode} {remote}/{name} && "
+                    f"echo '{sha}  {remote}/{name}' | sha256sum -c -"
+                ).strip()
+            )
+            adb("shell", "rm", "-f", staging)
+finally:
+    root(f"rm -rf {crc_stage} /data/local/tmp/xos-owly-crc-push /data/local/tmp/xos-owly-stage")
 
 manifest_text = "".join(f"{sha}  {name}\n" for name, sha in sorted(hashes.items()))
 root(
     f"printf %s {shlex.quote(manifest_text)} > {remote}/installation.sha256 && "
-    f"printf %s {shlex.quote(manifest_text)} > {remote}/SHA256SUMS && "
     f"rm -f {remote}/radio/amss20.bin && "
     f"cp {remote}/firmware/ezif.bin {remote}/radio/amss20.bin && "
     f"chown system:system {remote}/radio/amss20.bin && "

@@ -200,6 +200,7 @@ def main() -> None:
             0o644,
         ),
         "module.prop": (KSU_DIR / "module.prop", 0o644),
+        "common.sh": (KSU_DIR / "common.sh", 0o644),
         "customize.sh": (KSU_DIR / "customize.sh", 0o755),
         "service.sh": (KSU_DIR / "service.sh", 0o755),
         "uninstall.sh": (KSU_DIR / "uninstall.sh", 0o755),
