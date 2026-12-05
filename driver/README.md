@@ -12,7 +12,7 @@
 | `kernel-overlay/` | MiCode 内核树 `olddefconfig` 所需的 2 个最小 Kconfig 补齐文件 |
 | `configs/` | 去重后的单一 `kernel.config`、`Kconfig.wonder`、`kernel.symvers`（GKI 导出符号）与 `vendor.symvers`（2,618 个原厂 `vendor_dlkm` 导出符号） |
 | `include/` | 树外编译所需的 `dataipa/` 与 `external/` 头文件 |
-| `sources.json` | MiCode 内核与 WLAN 原始归档来源、未修改基线文件 SHA-256 校验表及覆盖层完整性清单 |
+| `sources.json` | MiCode 内核与 WLAN 原始归档来源及基线锚点校验 |
 | `LICENSE` / `LICENSES/` / `THIRD_PARTY_NOTICES.md` | 各子组件的许可证文本与上游来源边界声明 |
 
 ## 构建方式

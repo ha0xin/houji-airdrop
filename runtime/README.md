@@ -1,5 +1,4 @@
 # 手机端运行时
 
-[owly-app/](owly-app/) 保存独立 App 的 root 控制脚本、无线恢复脚本及生成器。正式路径为 `runtime/owly-app/`，App 安装器直接引用这里。
-
-当前脚本仍归独立 App 使用，尚未改成双前端共用服务。此次未调整权限、SELinux、模块加载或恢复行为。
+- [owly-xos/](owly-xos/README.zh-CN.md)：主线方案，为系统原版小米互传提供 AIDL 桥接、LSPosed 兼容模块、无线切换恢复脚本与 KernelSU 打包器。
+- [owly-app/](owly-app/)：暂缓的独立 App 路线 root 控制与无线恢复脚本。
