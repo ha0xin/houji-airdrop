@@ -1,8 +1,6 @@
 # houji-airdrop
 
-小米 14（houji）上的 AirDrop 实验实现。包括独立 App、WLAN 驱动移植与匿名化验证资料。
-
-**当前为研究源码仓库，不是可直接安装的发布包。** 独立构建已验证；当前开发主线聚焦 [`runtime/owly-xos/`](runtime/owly-xos/README.zh-CN.md)，为小米系统原版 `MIShare` 提供基于官方 `ezif-amss20.bin` 与免预绑定多对端硬件 TX A-MPDU 的高速 `xos0` 后端；独立 App `Owly AirDrop` 在合入普通 WLAN 共存后暂缓迭代。
+小米 14（`houji`）上的 AirDrop 实现：基于 Rust `owly-awdl` 与适配后的 Qualcomm `kiwi_v2` 驱动，为系统原版小米互传（`MIShare`）提供高速 `xos0` 后端（[`runtime/owly-xos/`](runtime/owly-xos/README.zh-CN.md)）。独立 App 路线 `Owly AirDrop` 已暂缓迭代。
 
 本项目先后探索并对照了四条路线：
 
@@ -64,11 +62,11 @@
 | 项目 | 配置 |
 |---|---|
 | 手机 | 小米 14，代号 `houji`，KernelSU root + LSPosed |
-| OS 版本 | HyperOS `OS3.0.307.0.WNCCNXM`，Android 16（SDK 36） |
-| 内核版本 | `6.1.138-android14-11-g0c3d559bcd85-ab14529422` |
+| OS 版本 | HyperOS 3 / 4（Android 16+，SDK ≥ 36） |
+| 内核版本 | GKI `6.1.*-android14-11-*`（动态 `__versions` 符号 CRC 校验） |
 | WLAN 驱动 | 基于 MiCode `kiwi_v2` 驱动适配 PASSTHRU 多对端动态槽位与硬件 TX A-MPDU，模块名 `qca_cld3_kiwi_v2` |
 | 无线固件 | 三星 SM-S928B 官方 `S928BXXU6EZIF` 的 `amss20.bin` |
-| Apple 对端 | macOS 测试端（原生 `awdl0`）及 iOS 测试手机（原生隔空投送）；个人硬件标识已移除 |
+| Apple 对端 | macOS（原生 `awdl0`）及 iOS（原生隔空投送） |
 
 实验模块的 vermagic 前缀为 `6.1.68`，与手机运行内核不同；主线 `owly-xos` 模块（`audit-f2-f6-f10.json`）已完成 **570 个导出符号 CRC/ABI 审计**（暂缓的独立 App 路线保留原 `567` 符号清单），均经实机装载验证兼容性，且运行时自带动态 `__versions` 符号 CRC 校验。详见[独立构建指南](docs/guides/building.md)。
 
@@ -127,22 +125,16 @@ PASSTHRU 接口、wonder/bridge 与适配后的 kiwi_v2 驱动（动态多对端
 无线固件（EZIF amss20.bin）与硬件 ←→ iPhone / Mac 原生 AirDrop
 ```
 
-1. **无线接入**：在小米的 MiCode WLAN 驱动上移植 PASSTHRU/Wonder 相关实现，参考三星公开源码与对应版本二进制补足行为。并非直接把三星 `.ko` 装到小米上；模块仍需针对小米内核构建并审计 ABI。
+1. **无线接入**：基于小米 MiCode WLAN 驱动移植 PASSTHRU/Wonder 实现，针对小米内核构建并做符号 CRC 校验。
 2. **AWDL 与数据路径**：`owly-awdl` 处理同步、信道时间安排和 802.11 帧，在主线 `owly-xos` 中提供 L2 TAP 接口 `xos0`（含用户态 NDP 与组播/单播 mDNS 投递修正），并通过 `KernelPeerSync` 协同驱动 `pt_remote_peer_ctl` 动态创建、关联和释放最多 8 个远端 peer 槽位与 REO 队列。
 3. **文件协议与界面**：主线 `owly-xos` 直接由系统原版 `MIShare` 在 `xos0` 上完成 BLE 近场唤醒、mDNS 发现、TLS `/Discover` / `/Ask` / `/Upload`、超级岛确认与相册入库；独立 App 路线则由 Rust 后端内置协议栈完成收发。
 4. **会话与恢复**：root 控制脚本负责保存无线状态、核对模块和固件哈希、加载运行时、建立接口与路由，并在停止或错误时清理远端 peer、卸载实验模块、恢复原厂环境并重连 Wi-Fi。
 
-A-MSDU 将多个数据单元装入一个 MPDU；A-MPDU 则由硬件将多个 MPDU 聚合发送。两者作用于不同层，单独看到软件合包或一个配置开关为 1，都不能证明硬件聚合已生效。
-
 ## 构建和使用
 
-### 构建范围
+### 环境要求与构建
 
-目前是**针对小米 14（`houji`）特定内核版本的适配仓库**，不是下载一个 APK 即可在任意手机上运行的通用移植版。需要严格匹配的小米内核（`6.1.138-android14-11-g0c3d559bcd85-ab14529422`）与原厂驱动、KernelSU（或 APatch / Magisk）root、Android SDK/JDK、Rust/NDK，以及已准备的 Linux 内核构建环境。
-
-正式构建入口现在仅使用本仓库和显式提供的外部输入，不要求原工作目录或固定远端主机。完整步骤见[独立构建指南](docs/guides/building.md)。
-
-**BYOB（自行提供外部输入）**：驱动编译需要 MiCode 原始 kernel/WLAN 源码归档和 Android Clang；用户态与 App 需要 Rust、NDK、SDK/JDK。手机运行另需自行提取三星 `ezif` 固件（主线 `owly-xos` 打包还需提供原厂平台签名 `MIShare.apk`），详见 [BYOB 清单](docs/guides/byob.md)。闭源系统包不随源码提供。
+适用于小米 14（`houji`）、HyperOS 3 / 4（Android 16+，内核 `6.1.*-android14-11-*`），需要 KernelSU / APatch / Magisk + Zygisk + LSPosed。驱动编译需要 Linux x86_64、MiCode 原始 kernel/WLAN 归档与 Android Clang；用户态与 APK 需要 Rust、NDK、Android SDK/JDK；运行与打包另需自备三星 `ezif` 固件与小米原厂 `MIShare.apk`。详细步骤见 [构建指南](docs/guides/building.md) 与 [BYOB 输入清单](docs/guides/byob.md)。
 
 ```sh
 # 1. 在 Linux x86_64 上配置 BYOB 源码归档和 Clang 后构建三个驱动模块
@@ -162,8 +154,8 @@ python3 runtime/owly-app/build-radio.py
 
 ### 主线 `Owly-XOS`（小米原生互传高速后端）使用方式
 
-1. 在匹配的 HyperOS 3（Android 16，内核 `6.1.138-...-ab14529422`）小米 14 上，通过 KernelSU / APatch / Magisk 刷入打包生成的模块（或开发调试时运行 `python3 runtime/owly-xos/install.py`）。
-2. 在 LSPosed 管理器中启用 **「Owly-XOS 小米互传兼容」**（默认已自动勾选 `小米互传` 与 `Intent Resolver` 推荐作用域），重启一次手机。
+1. 在小米 14（HyperOS 3 / 4，内核 `6.1.*-android14-11-*`）上通过 KernelSU / APatch / Magisk 刷入打包生成的模块（或开发调试时运行 `python3 runtime/owly-xos/install.py`）。
+2. 在 LSPosed 管理器中启用 **「Houji AirDrop」**（保持默认勾选的 `小米互传` 与 `Intent Resolver` 作用域），重启手机。
 3. **接收**：下拉控制中心开启「小米互传」（互传设置设为所有人可见），Apple 设备隔空投送选择小米 14，在小米超级岛弹窗点击接收，文件自动存入 `/MiShare/AirDrop/` 并入库相册。
 4. **发送**：在系统相册或文件管理点击分享 → 选择「小米互传 / 隔空投送」，搜索到 Apple 设备头像后点击发送。
 5. 关闭互传或会话结束后，后台自动卸载实验模块并在 3–5 秒内恢复原厂 Wi-Fi。详见 [`runtime/owly-xos/README.zh-CN.md`](runtime/owly-xos/README.zh-CN.md)。
@@ -188,7 +180,7 @@ python3 runtime/owly-app/build-radio.py
 
 第三方源码保留各自的许可证和版权声明，许可边界见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-## 从这里开始审阅
+## 文档导航
 
 1. [最新交接（HANDOVER）](docs/HANDOVER.md)：近期变更、HyperOS 4 适配与后续边界。
 2. [持续优化待办（OWLY-XOS-TODO）](docs/OWLY-XOS-TODO.md)：当前跟踪项与已知问题。
@@ -207,15 +199,5 @@ houji-airdrop/
 ├── scripts/             顶层构建入口（build-driver.sh、build-xos.sh、build-userspace.sh、build-app.sh）
 ├── tests/device/        实机验证入口导航
 ├── blobs/               外部固件与模块材料入口（blobs/local/ 被 git 忽略）
-└── docs/                当前状态、交接、架构、构建说明、TODO 与主线实测报告（34–36）
+└── docs/                交接、构建说明、TODO 与主线实测报告（34–36）
 ```
-
-`runtime/owly-xos/install.py` 与 `clients/owly-app/install.py` 各自通过 `runtime-manifest.json` 校验哈希并从 `blobs/local/`（或环境变量）读取闭源输入。
-
-[交接入口](docs/HANDOVER.md)说明近期变更及后续边界。`runtime/owly-xos/` 与 `runtime/owly-app/` 共享锁与模块恢复门禁，保证双前端互斥安全切换。
-
-当前 `Owly AirDrop` App 已合入 `2.4 GHz` / 非 DFS `5 GHz` 普通 WLAN 共存及退出重连恢复；小米原生 `MIShare` 高速 `xos0` 后端可通过 [`runtime/owly-xos`](runtime/owly-xos/README.zh-CN.md) 单独安装并开机守护。
-
-## 隐私与测试记录
-
-本仓库已移除个人路径、设备标识和原始设备日志；保留匿名化的性能汇总及构建所需的目标型号信息。实机脚本需要自行配置 `ANDROID_SERIAL` 和对端连接参数。
