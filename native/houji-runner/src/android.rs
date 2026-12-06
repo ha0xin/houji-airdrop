@@ -1494,6 +1494,17 @@ impl Tap {
             let _ = tx.send(TapInject::Outbound(
                 crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
             ));
+            loop {
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                if tx
+                    .send(TapInject::Outbound(
+                        crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
+                    ))
+                    .is_err()
+                {
+                    break;
+                }
+            }
         });
         self.discovery_tasks.insert(mac, handle);
     }
