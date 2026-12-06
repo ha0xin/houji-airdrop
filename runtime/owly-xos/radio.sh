@@ -130,8 +130,10 @@ ensure_rule() {
 routes() {
  addr=$(ip -6 -o addr show dev "$IFACE" scope link 2>/dev/null | grep -vE 'tentative|dadfailed' | awk '$3=="inet6"{sub(/\/.*/, "", $4); print $4; exit}')
  case "$addr" in fe80:*) ;; *) return 1 ;; esac
- ip -6 route replace fe80::/64 dev "$IFACE" table "$TABLE"
- ip -6 route replace ff00::/8 dev "$IFACE" table "$TABLE"
+ ip -6 -b - <<EOF
+route replace fe80::/64 dev $IFACE table $TABLE
+route replace ff00::/8 dev $IFACE table $TABLE
+EOF
  rules_dump=$(ip -6 rule show 2>/dev/null || true)
  ensure_rule 10980 "from all[[:space:]]+to fe80::/64[[:space:]]+oif $IFACE[[:space:]]+uidrange 0-0[[:space:]]+lookup $TABLE" to fe80::/64 oif "$IFACE" uidrange 0-0 lookup "$TABLE"
  ensure_rule 10981 "from all[[:space:]]+to ff00::/8[[:space:]]+oif $IFACE[[:space:]]+uidrange 0-0[[:space:]]+lookup $TABLE" to ff00::/8 oif "$IFACE" uidrange 0-0 lookup "$TABLE"
@@ -255,7 +257,7 @@ snapshot() {
   }
   END { exit !allowed }
  ' "$STATE/stock-reg.txt"
- amss_sha=$(sha256sum "$AMSS" | awk '{print $1}')
+ amss_sha="$cur_amss"
  note_sha=$(sha256sum "$W/notes/.note.gnu.build-id" | awk '{print $1}')
  test -n "$amss_sha"
  test "$amss_sha" != "$CANDIDATE"
@@ -344,6 +346,10 @@ restore() {
 
 start_xos() {
  rm -f "$STATE/runner.log"
+ prev_accept_dad=$(cat /proc/sys/net/ipv6/conf/default/accept_dad 2>/dev/null || true)
+ prev_dad_tx=$(cat /proc/sys/net/ipv6/conf/default/dad_transmits 2>/dev/null || true)
+ echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad 2>/dev/null || true
+ echo 0 > /proc/sys/net/ipv6/conf/default/dad_transmits 2>/dev/null || true
  (
   for fd in 3 4 5 6 7 8 9; do eval "exec $fd>&-" 2>/dev/null || true; done
   exec "$BB" setsid env \
@@ -356,15 +362,17 @@ start_xos() {
  ) &
  echo $! > "$STATE/runner.pid"
  ready=0
- for i in $(seq 1 300); do
+ for i in $(seq 1 400); do
   if grep -q "^OWLY_READY iface=$IFACE " "$STATE/runner.log" 2>/dev/null && \
      ip -6 -o addr show dev "$IFACE" scope link 2>/dev/null | grep -vE 'tentative|dadfailed' | grep -q 'fe80:'; then
    ready=1
    break
   fi
   runner_alive
-  sleep 0.05
+  sleep 0.02
  done
+ if test -n "$prev_accept_dad"; then echo "$prev_accept_dad" > /proc/sys/net/ipv6/conf/default/accept_dad 2>/dev/null || true; fi
+ if test -n "$prev_dad_tx"; then echo "$prev_dad_tx" > /proc/sys/net/ipv6/conf/default/dad_transmits 2>/dev/null || true; fi
  test "$ready" = 1
  routes
  setstate XOS_READY
@@ -390,16 +398,20 @@ enter() {
  fi
 
  cd "$R"
- sha256sum -c installation.sha256
  grep -qx "$CANDIDATE  firmware/ezif.bin" installation.sha256
  grep -qx "$QCA_SHA  qca_cld3_kiwi_v2-three-findings.ko" installation.sha256
  grep -qx "$BRIDGE_SHA  radio/houji_wonder_bridge.ko" installation.sha256
  grep -qx "$WONDER_SHA  radio/wonder.ko" installation.sha256
+ boot_id=$(cat /proc/sys/kernel/random/boot_id)
+ manifest_key="$boot_id $(sha256sum installation.sha256 | awk '{print $1}')"
+ if test "$(cat "$STATE/enter-verified.key" 2>/dev/null || true)" != "$manifest_key"; then
+  sha256sum -c installation.sha256
+  printf '%s\n' "$manifest_key" > "$STATE/enter-verified.key"
+ fi
  case "$(uname -r)" in
   6.1.*-android14-11-*) ;;
   *) echo "Unsupported kernel KMI: $(uname -r)" >&2; return 1 ;;
  esac
- boot_id=$(cat /proc/sys/kernel/random/boot_id)
  if test "$(cat "$STATE/crc-verified.boot_id" 2>/dev/null || true)" != "$boot_id"; then
   /system/bin/sh "$R/check-ko-crc.sh" "$R"
   printf '%s\n' "$boot_id" > "$STATE/crc-verified.boot_id"
@@ -408,32 +420,40 @@ enter() {
  snapshot
  trap 'rc=$?; trap - EXIT; if test "$rc" != 0; then echo "ENTER_FAILED=$rc"; restore || setstate RESTORE_FAILED; fi; exit "$rc"' EXIT
  setstate ENTERING
- amss_ok=0
- if test -f "$RADIO/amss20.bin" && check "$CANDIDATE" "$RADIO/amss20.bin" >/dev/null 2>&1; then
-  amss_ok=1
- else
-  rm -f "$RADIO/amss20.bin"
-  cp "$R/firmware/ezif.bin" "$RADIO/amss20.bin"
- fi
- chown system:system "$RADIO/amss20.bin"
- chmod 440 "$RADIO/amss20.bin"
- chcon u:object_r:firmware_file:s0 "$RADIO/amss20.bin"
- if test "$amss_ok" != 1; then
-  check "$CANDIDATE" "$RADIO/amss20.bin"
+ amss_key="$boot_id $CANDIDATE"
+ if test ! -f "$RADIO/amss20.bin" || test "$(cat "$STATE/amss-staged.key" 2>/dev/null || true)" != "$amss_key"; then
+  amss_ok=0
+  if test -f "$RADIO/amss20.bin" && check "$CANDIDATE" "$RADIO/amss20.bin" >/dev/null 2>&1; then
+   amss_ok=1
+  else
+   rm -f "$RADIO/amss20.bin"
+   cp "$R/firmware/ezif.bin" "$RADIO/amss20.bin"
+  fi
+  chown system:system "$RADIO/amss20.bin"
+  chmod 440 "$RADIO/amss20.bin"
+  chcon u:object_r:firmware_file:s0 "$RADIO/amss20.bin"
+  if test "$amss_ok" != 1; then
+   check "$CANDIDATE" "$RADIO/amss20.bin"
+  fi
+  printf '%s\n' "$amss_key" > "$STATE/amss-staged.key"
  fi
 
- cmd wifi set-scan-always-available disabled >/dev/null 2>&1 || true
- cmd wifi set-wifi-enabled disabled >/dev/null 2>&1 || true
- for i in $(seq 1 80); do
-  if cmd wifi status 2>/dev/null | grep -q 'Wifi is disabled'; then break; fi
-  sleep 0.1
- done
+ if test "$scan" = 1; then
+  cmd wifi set-scan-always-available disabled >/dev/null 2>&1 || true
+ fi
+ if test "$wifi" = 1; then
+  cmd wifi set-wifi-enabled disabled >/dev/null 2>&1 || true
+  for i in $(seq 1 120); do
+   if cmd wifi status 2>/dev/null | grep -q 'Wifi is disabled'; then break; fi
+   sleep 0.03
+  done
+ fi
  stop vendor.cnd
  stop vendor.wifi_hal_legacy
- for i in $(seq 1 240); do
+ for i in $(seq 1 400); do
   if test "$(getprop init.svc.vendor.cnd):$(getprop init.svc.vendor.wifi_hal_legacy)" = stopped:stopped && test "$(cat "$W/refcnt")" = 0; then break; fi
-  if test $((i % 20)) = 0; then stop vendor.wifi_hal_legacy; fi
-  sleep 0.05
+  if test $((i % 40)) = 0; then stop vendor.wifi_hal_legacy; fi
+  sleep 0.02
  done
  test "$(getprop init.svc.vendor.cnd):$(getprop init.svc.vendor.wifi_hal_legacy)" = stopped:stopped
  test "$(cat "$W/refcnt")" = 0
@@ -481,21 +501,21 @@ enter() {
  test "$(cat "$W/parameters/pt_rx_ezif_marked")" = Y
  echo on > "$PCI"
  activated=0
- for i in $(seq 1 100); do
+ for i in $(seq 1 200); do
   if grep -q '^ready=1 ' "$W/parameters/pt_fw_caps" 2>/dev/null && \
      sh -c 'echo 1 > /sys/module/qca_cld3_kiwi_v2/parameters/pt_activate' 2>/dev/null && \
      grep -q 'published=1' "$W/parameters/pt_activate" 2>/dev/null; then
    activated=1
    break
   fi
-  sleep 0.05
+  sleep 0.02
  done
  if test "$activated" != 1; then
   echo on > "$PCI"
   bounded sh -c 'echo 1 > /sys/module/qca_cld3_kiwi_v2/parameters/pt_activate'
  fi
  insmod "$RADIO/wonder.ko" synthetic_provider=1
- phy=$(iw phy | awk '$0 == "Wiphy wonder" { found=1; next } found && $1 == "wiphy" && $2 == "index:" { print $3; exit }')
+ phy=$(cat /sys/class/ieee80211/wonder/index 2>/dev/null || iw phy | awk '$0 == "Wiphy wonder" { found=1; next } found && $1 == "wiphy" && $2 == "index:" { print $3; exit }')
  case "$phy" in ''|*[!0-9]*) return 1 ;; esac
  bounded "$R/wonder-init" create "$phy"
  bounded "$R/wonder-init" cache "$phy" "$(cat /sys/class/net/wonder0/ifindex)" vht80-2ss-mcs9-sgi "$country" 149
@@ -503,8 +523,8 @@ enter() {
  bounded ip link set dev wonder0 up
  if ! iw dev wonder0 info | grep -q 'channel 149 (5745 MHz)'; then
   bounded iw dev wonder0 set channel 149 HT20
+  iw dev wonder0 info | grep -q 'channel 149 (5745 MHz)'
  fi
- iw dev wonder0 info | grep -q 'channel 149 (5745 MHz)'
  grep -q 'phase=3 error=0 closing=0 handle=1 freq=5745 ' "$W/parameters/pt_activate"
  grep -q 'wire_506_passthru_ampdu=1' "$W/parameters/pt_fw_caps"
  start_xos
