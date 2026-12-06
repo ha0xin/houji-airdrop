@@ -1363,6 +1363,14 @@ impl Tap {
                             pending_tx.push_back(unicast);
                         }
                     }
+                } else if crate::ndp::is_multicast_mdns_response(&packet) {
+                    for &peer_mac in peers.keys() {
+                        if let Some(unicast) =
+                            crate::ndp::clone_multicast_mdns_response_as_unicast(&packet, peer_mac)
+                        {
+                            pending_tx.push_back(unicast);
+                        }
+                    }
                 }
                 pending_tx.push_back(packet);
             },
@@ -1499,6 +1507,14 @@ impl Tap {
                 if tx
                     .send(TapInject::Outbound(
                         crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
+                    ))
+                    .is_err()
+                {
+                    break;
+                }
+                if tx
+                    .send(TapInject::InboundTap(
+                        crate::ndp::build_airdrop_mdns_ptr_query(mac, false).to_ethernet(),
                     ))
                     .is_err()
                 {

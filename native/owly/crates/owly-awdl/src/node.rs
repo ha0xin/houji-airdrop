@@ -1121,9 +1121,10 @@ impl Node {
     }
 
     /// AWDL-16: how long until multicast may go: in slots 0 and 10, where
-    /// Apple devices send it, clear of a 16 TU guard. A fixed radio sends
-    /// it in any slot with the unicast guard, since the first AW may be all
-    /// a peer spends on its channel (patch `owl-03`).
+    /// Apple devices visit the social channel, clear of the guard interval.
+    /// Fixed-channel radios still align to slots 0 and 10 (with the shorter
+    /// unicast guard) so infrequent OS mDNS announcements land when peers
+    /// return to the social channel.
     fn multicast_wait(&self, now: Time) -> u64 {
         let guard = if self.fixed() {
             UNICAST_GUARD_US
@@ -1131,7 +1132,7 @@ impl Node {
             MULTICAST_GUARD_US
         };
         let wait = self.clock.edge_wait(now, guard);
-        if wait > 0 || self.fixed() || matches!(self.clock.slot(now), 0 | 10) {
+        if wait > 0 || matches!(self.clock.slot(now), 0 | 10) {
             return wait;
         }
         self.clock.next_slot_us(now) + guard

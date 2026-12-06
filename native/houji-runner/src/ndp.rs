@@ -327,6 +327,52 @@ pub fn clone_multicast_mdns_query_as_unicast(
     })
 }
 
+/// Fast check for an outbound multicast mDNS response (`ff02::fb:5353`, DNS QR=1, ANCOUNT>0).
+pub fn is_multicast_mdns_response(packet: &Ipv6Packet) -> bool {
+    const MDNS_DST_MAC: MacAddr = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
+    const MDNS_GROUP: [u8; 16] = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb).octets();
+    if packet.dst != MDNS_DST_MAC {
+        return false;
+    }
+    let data = &packet.data;
+    if data.len() < HEADER_LEN + 20 || (data[0] >> 4) != 6 || data[6] != UDP {
+        return false;
+    }
+    if data[24..40] != MDNS_GROUP {
+        return false;
+    }
+    let payload_len = usize::from(u16::from_be_bytes([data[4], data[5]]));
+    if payload_len < 20 || data.len() < HEADER_LEN + payload_len {
+        return false;
+    }
+    let udp = &data[HEADER_LEN..HEADER_LEN + payload_len];
+    let dport = u16::from_be_bytes([udp[2], udp[3]]);
+    let udp_len = usize::from(u16::from_be_bytes([udp[4], udp[5]]));
+    let ancount = u16::from_be_bytes([udp[14], udp[15]]);
+    dport == MDNS_PORT
+        && udp_len >= 20
+        && udp_len <= payload_len
+        && (udp[10] & 0x80) != 0
+        && ancount > 0
+}
+
+/// Clone an outbound multicast mDNS response/announcement as an L2-unicast (`dst_mac`)
+/// frame while preserving IPv6 destination `ff02::fb` so cross-channel Apple peers
+/// receive it with 802.11 ACK/retransmit and accept it in `mDNSResponder`.
+pub fn clone_multicast_mdns_response_as_unicast(
+    packet: &Ipv6Packet,
+    dst_mac: MacAddr,
+) -> Option<Ipv6Packet> {
+    if !is_multicast_mdns_response(packet) {
+        return None;
+    }
+    Some(Ipv6Packet {
+        dst: dst_mac,
+        src: packet.src,
+        data: packet.data.clone(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,8 +585,37 @@ mod tests {
 
         // Multicast mDNS response (QR=1) must NOT be cloned as a query.
         let mut resp = make_udp(OWN.link_local(), mdns_group, MDNS_PORT, MDNS_PORT, 0x8400);
+        resp.src = OWN;
         resp.dst = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
         assert!(!is_multicast_mdns_query(&resp));
         assert!(clone_multicast_mdns_query_as_unicast(&resp, PEER).is_none());
+    }
+
+    #[test]
+    fn clone_multicast_mdns_response_rewrites_l2_dst_preserving_ipv6_group() {
+        let mdns_group = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+        let mut resp = make_udp(OWN.link_local(), mdns_group, MDNS_PORT, MDNS_PORT, 0x8400);
+        resp.src = OWN;
+        resp.dst = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
+        // Set ANCOUNT = 1 and recompute checksum.
+        resp.data[HEADER_LEN + 14..HEADER_LEN + 16].copy_from_slice(&1u16.to_be_bytes());
+        resp.data[HEADER_LEN + 6..HEADER_LEN + 8].copy_from_slice(&[0, 0]);
+        let sum = internet_checksum(OWN.link_local(), mdns_group, UDP, &resp.data[HEADER_LEN..]);
+        resp.data[HEADER_LEN + 6..HEADER_LEN + 8].copy_from_slice(&sum.to_be_bytes());
+
+        assert!(is_multicast_mdns_response(&resp));
+        let ucast = clone_multicast_mdns_response_as_unicast(&resp, PEER).expect("unicast resp");
+        assert_eq!(ucast.dst, PEER);
+        assert_eq!(ucast.src, OWN);
+        assert_eq!(ucast.addrs(), Some((OWN.link_local(), mdns_group)));
+        assert_eq!(
+            internet_checksum(OWN.link_local(), mdns_group, UDP, &ucast.data[HEADER_LEN..]),
+            0
+        );
+
+        // Queries must NOT be cloned as responses.
+        let mcast_qm = build_airdrop_mdns_ptr_query(OWN, false);
+        assert!(!is_multicast_mdns_response(&mcast_qm));
+        assert!(clone_multicast_mdns_response_as_unicast(&mcast_qm, PEER).is_none());
     }
 }
