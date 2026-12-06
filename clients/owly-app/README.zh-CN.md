@@ -57,3 +57,12 @@ sh /data/local/tmp/owly-app/control.sh stop
 ```
 
 日志位于 `/data/local/tmp/owly-app/state/session.log` 和 `runner.log`。不要在运行会话中直接卸载模块或删除运行目录。
+
+## 后续演进方向
+
+结合对 Google Mosey 的逆向设计与 `owly-xos` 跨信道实测经验（详见 [Google Mosey 技术设计参考](../../docs/airdrop/37-google-mosey-architecture.md)），`owly-app` 后续升级建议聚焦以下四项：
+
+- **多设备并行发送**：接入已验证的 `pt_remote_multi=1` 多对端硬件聚合，应用层采用 `Map<PeerId, Job>` + 每目标独立 TLS 1.3 连接（`read/writeTimeout=0`）+ 活跃会话 `Set<TransferId>` 引用计数，支持同时向多台 Apple 设备 `/Ask` + `/Upload`。
+- **保持绕过 Android `MdnsAdvertiser` + 双向 L2 单播 mDNS**：延续当前自管 UDP `:5353`（`SO_BINDTOIFINDEX`）直接收发 mDNS 的架构，彻底避开 `system_server` 的随机延迟与限流；叠加底层已验证的 `slot 0 | 10` 组播对齐与收发双向 L2 单播 mDNS（保留 IPv6 `ff02::fb`），保证跨信道（如 Mac 位于 5 GHz Ch 40）收发秒级发现。
+- **Tombstone 发现防抖**：为已发现目标增加 5–15s 墓碑宽限期与点击复活机制，避免偶发 mDNS 抖动导致卡片闪烁或发送失败。
+- **超大文件流式切换**：常规走 `application/x-dvzip`（流式 CPIO + gzip），任意单文件超过 `8 GiB - 1` 自动切换流式 `application/zip`。
