@@ -1343,6 +1343,7 @@ impl Tap {
         let tx_pool = &mut self.tx_pool;
         let pending_tx = &mut self.pending_tx;
         let delivery_drops = &mut self.delivery_drops;
+        let peers = &self.discovery_tasks;
         let res = vnet::process_tap_tx(
             raw,
             vnet_hdr,
@@ -1353,7 +1354,18 @@ impl Tap {
                     delivery_drops.record("tap ndp reply", &e);
                 }
             },
-            |packet| pending_tx.push_back(packet),
+            |packet| {
+                if crate::ndp::is_multicast_mdns_query(&packet) {
+                    for &peer_mac in peers.keys() {
+                        if let Some(unicast) =
+                            crate::ndp::clone_multicast_mdns_query_as_unicast(&packet, peer_mac)
+                        {
+                            pending_tx.push_back(unicast);
+                        }
+                    }
+                }
+                pending_tx.push_back(packet);
+            },
         );
         if let Err(msg) = res {
             self.rx_invalid.record("tap rx", &msg);
@@ -1447,6 +1459,9 @@ impl Tap {
             prev.abort();
         }
         let _ = self.inject_tx.send(TapInject::Outbound(
+            crate::ndp::build_unicast_airdrop_mdns_ptr_query(self.own, mac),
+        ));
+        let _ = self.inject_tx.send(TapInject::Outbound(
             crate::ndp::build_airdrop_mdns_ptr_query(self.own, true),
         ));
         let tx = self.inject_tx.clone();
@@ -1458,11 +1473,26 @@ impl Tap {
             ));
             tokio::time::sleep(Duration::from_millis(200)).await;
             let _ = tx.send(TapInject::Outbound(
+                crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
+            ));
+            let _ = tx.send(TapInject::Outbound(
                 crate::ndp::build_airdrop_mdns_ptr_query(own, true),
             ));
             tokio::time::sleep(Duration::from_millis(650)).await;
             let _ = tx.send(TapInject::InboundTap(
                 crate::ndp::build_airdrop_mdns_ptr_query(mac, false).to_ethernet(),
+            ));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let _ = tx.send(TapInject::Outbound(
+                crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
+            ));
+            tokio::time::sleep(Duration::from_millis(1300)).await;
+            let _ = tx.send(TapInject::Outbound(
+                crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
+            ));
+            tokio::time::sleep(Duration::from_millis(2000)).await;
+            let _ = tx.send(TapInject::Outbound(
+                crate::ndp::build_unicast_airdrop_mdns_ptr_query(own, mac),
             ));
         });
         self.discovery_tasks.insert(mac, handle);

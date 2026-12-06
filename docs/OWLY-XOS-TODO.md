@@ -97,17 +97,11 @@
 - [ ] **10. 大密度环境（`9+` 台 Apple 设备）：解耦用户态发现表与内核 `WMA_PT_MAX_PEERS=8` 硬件槽位**
   - **方案**：放宽 `owly-awdl` 用户态发现表上限（`32–64`），仅优先为活跃交互（已建 mDNS/TCP 或有排队包）对端下发 `pt_remote_peer_ctl` 占据内核 8 槽，旁观设备保留回退发送路径，避免 `evict_stalest()` 在高密度环境中频繁震荡淘汰。
 
-- [ ] **13. [已知问题 | HyperOS 4 / Android 17] `ezif.bin` 独占无线电期间压制 BLE 唤醒广播，导致未开访达/休眠态 Apple 设备发现缓慢**
-  - **现象（2026-12-06，`OS4.0.2.0.XNCCNXM` + `MIShare 5.5.0` 实测）**：
-    - 当 Mac 未打开访达「隔空投送」页（`sharingd` 依赖手机 BLE 唤醒打开 8770 端口）时，开启 `owly-xos`（`ezif.bin`）后 Mac / iPhone 需 **`17.6–51.6 s`** 才被唤醒，且 Mac 唤醒约 `12 s` 后会因未持续收到 BLE 续命包主动关闭 8770 端口（`ConnectException: ECONNREFUSED`）从列表消失。
-    - 若 Mac 已提前打开访达「隔空投送」页，则冷启动后 **`1.8 s`** 出头像、`19.40 MB` PNG 实发 **`31.34 MB/s`**（`0.619 s`），证明 AWDL / mDNS / 数据面均正常。
-  - **三组对照实测定位（监测 Mac `8770` 端口监听状态）**：
-    1. **实验 A（不同 Apple ID 账号 iPhone → Mac）**：正常唤醒 Mac 打开 `8770` 端口，并持续稳定保持在线 **`27 s+`** 未休眠；
-    2. **实验 B（小米 14 + `MIShare 5.5.0`，保持 HyperOS 4 原厂 Wi-Fi 固件 + dummy `xos0`，不加载 `ezif.bin`）**：BLE 广播后仅 **`1.15 s`** 即唤醒 Mac 打开 `8770` 端口，并持续稳定保持在线 **`25 s+`** 未休眠；
-    3. **实验 C（小米 14 + `MIShare 5.5.0`，切换 `ezif.bin` + `owly-xos`）**：需 **`17.6–51.6 s`** 才偶发唤醒 Mac，且约 **`12.4 s`** 后因收不到后续 BLE 续命包导致 Mac 主动关闭 `8770` 端口（`ECONNREFUSED`）。
-    - **结论**：排除 Mac 侧、不同账号、Android 17 蓝牙栈及 `MIShare 5.5.0`（`0x004C`/`0x05` 广播代码与 `5.4.2`/`5.4.4` 一致），100% 确认为三星 `ezif.bin` 与 HyperOS 4 新版蓝牙固件在 WCN7850 上的 Wi-Fi/BT 共存调度压制了 2.4 GHz BLE 广播发射。
-  - **临时规避**：发送前在 Mac 上打开访达「隔空投送」页面即可 1–2 秒秒出。
-  - **候选修复方向**：在 [`Hook.java`](../runtime/owly-xos/compat/src/org/houji/xoscompat/Hook.java) 中 Hook `AwdlManager.acquire(...)`，在 `startDomestXOsComm(149)` 卸载原厂 Wi-Fi 之前抢先发出 `1.5–2 s` 标准 AirDrop BLE 唤醒广播（在原厂固件下提前唤醒对端），或排查 WCN7850 `ezif.bin` BT 共存参数。
+- [x] **13. [已定位与缓解 | HyperOS 4 / Android 17] 未开访达时发现慢 / 不出头像（原怀疑 `ezif.bin` 压制 BLE，实测证伪并定位为组播社交信道错位）**
+  - **2026-12-06 复测与抓包定论**：
+    - 手机重启后连续 6 轮在 `ezif.bin` + `owly-xos` 下实测，Mac `8770` 端口均在 BLE 启动后 **`0.25–1.4 s`** 内稳定唤醒（Mac `CoreBluetooth` 逐包抓包实测 `130 ms` 收到首包、`-43 ~ -49 dBm` 持续 25 包），且 `20–40 s` 全程保持 `OPEN` 未断开（昨晚 17–51 s 异常为偶发卡顿，并非 `ezif.bin` 必然压制 BLE）。
+    - Mac `awdl0` 抓包实锤：Mac 被 BLE 唤醒后 `314 ms` 即连续发出 4 条 `_airdrop._tcp` 组播公告，信道 `149` 上双向单播（ICMPv6）100% 畅通，但**双向组播（mDNS `ff02::fb:5353`）全丢**——Mac 连在信道 `40`（160 MHz）或未开访达时，其 AWDL 组播社交信道落在 `44`/`6` 而非固定信道 `149`。
+  - **已落地缓解**：在 [`ndp.rs`](../native/houji-runner/src/ndp.rs) 与 [`android.rs`](../native/houji-runner/src/android.rs) 实现 **L2 单播 MAC + IPv6 `ff02::fb` + `QU=1`** 的 mDNS 查询（`peer_up` 主动探测 + 拦截 `MIShare` 组播查询自动单播克隆），走信道 `149` 单播通道并由现有 `maybe_fanout_mdns_slice` 接收单播应答；在「Mac 连信道 40 AP + 访达关闭」下从 34 s `0` 发现改善至完整打通 `Peer found` → `/Discover HTTP 200 OK` → `DEVICE_FOUND`。
 
 ---
 

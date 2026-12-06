@@ -180,6 +180,24 @@ pub fn synthesize_na_for_ns(packet: &Ipv6Packet, own_mac: MacAddr) -> Option<Vec
 pub fn build_airdrop_mdns_ptr_query(src_mac: MacAddr, unicast_response: bool) -> Ipv6Packet {
     const MDNS_GROUP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
     const MDNS_DST_MAC: MacAddr = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
+    build_airdrop_mdns_ptr_query_to(src_mac, MDNS_DST_MAC, MDNS_GROUP, unicast_response)
+}
+
+/// Build an `_airdrop._tcp.local.` mDNS PTR query sent over L2 unicast (`dst_mac`) with
+/// IPv6 destination `ff02::fb:5353` and the RFC 6762 QU bit set, so the frame traverses the
+/// shared unicast AWDL slot while Apple `mDNSResponder` still accepts it as a standard mDNS
+/// query and replies via unicast.
+pub fn build_unicast_airdrop_mdns_ptr_query(src_mac: MacAddr, dst_mac: MacAddr) -> Ipv6Packet {
+    const MDNS_GROUP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+    build_airdrop_mdns_ptr_query_to(src_mac, dst_mac, MDNS_GROUP, true)
+}
+
+fn build_airdrop_mdns_ptr_query_to(
+    src_mac: MacAddr,
+    dst_mac: MacAddr,
+    dst_ip: Ipv6Addr,
+    unicast_response: bool,
+) -> Ipv6Packet {
     const DNS_QNAME: &[u8] = b"\x08_airdrop\x04_tcp\x05local\x00";
 
     let mut dns = Vec::with_capacity(12 + DNS_QNAME.len() + 4);
@@ -200,7 +218,7 @@ pub fn build_airdrop_mdns_ptr_query(src_mac: MacAddr, unicast_response: bool) ->
     udp.extend_from_slice(&udp_len.to_be_bytes());
     udp.extend_from_slice(&[0, 0]);
     udp.extend_from_slice(&dns);
-    let mut sum = internet_checksum(src_ip, MDNS_GROUP, UDP, &udp);
+    let mut sum = internet_checksum(src_ip, dst_ip, UDP, &udp);
     if sum == 0 {
         sum = 0xffff;
     }
@@ -212,14 +230,101 @@ pub fn build_airdrop_mdns_ptr_query(src_mac: MacAddr, unicast_response: bool) ->
     data.push(UDP);
     data.push(255); // RFC 6762 requires IPv6 hop limit 255 on link-local mDNS.
     data.extend_from_slice(&src_ip.octets());
-    data.extend_from_slice(&MDNS_GROUP.octets());
+    data.extend_from_slice(&dst_ip.octets());
     data.extend_from_slice(&udp);
 
     Ipv6Packet {
-        dst: MDNS_DST_MAC,
+        dst: dst_mac,
         src: src_mac,
         data,
     }
+}
+
+/// Fast check for an outbound multicast mDNS query (`ff02::fb:5353`, DNS QR=0).
+pub fn is_multicast_mdns_query(packet: &Ipv6Packet) -> bool {
+    const MDNS_DST_MAC: MacAddr = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
+    const MDNS_GROUP: [u8; 16] = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb).octets();
+    if packet.dst != MDNS_DST_MAC {
+        return false;
+    }
+    let data = &packet.data;
+    if data.len() < HEADER_LEN + 20 || (data[0] >> 4) != 6 || data[6] != UDP {
+        return false;
+    }
+    if data[24..40] != MDNS_GROUP {
+        return false;
+    }
+    let payload_len = usize::from(u16::from_be_bytes([data[4], data[5]]));
+    if payload_len < 20 || data.len() < HEADER_LEN + payload_len {
+        return false;
+    }
+    let udp = &data[HEADER_LEN..HEADER_LEN + payload_len];
+    let dport = u16::from_be_bytes([udp[2], udp[3]]);
+    let udp_len = usize::from(u16::from_be_bytes([udp[4], udp[5]]));
+    dport == MDNS_PORT && udp_len >= 20 && udp_len <= payload_len && (udp[10] & 0x80) == 0
+}
+
+/// Set the RFC 6762 QU bit (`0x8000`) on every question in a DNS query payload.
+fn set_dns_qu_bits(dns: &mut [u8]) {
+    if dns.len() < 12 {
+        return;
+    }
+    let qdcount = usize::from(u16::from_be_bytes([dns[4], dns[5]]));
+    let mut pos = 12usize;
+    for _ in 0..qdcount {
+        loop {
+            if pos >= dns.len() {
+                return;
+            }
+            let label = dns[pos];
+            if label == 0 {
+                pos += 1;
+                break;
+            }
+            if (label & 0xc0) == 0xc0 {
+                // Compression pointer (2 bytes) ends the QNAME.
+                pos += 2;
+                break;
+            }
+            pos += 1 + usize::from(label);
+        }
+        // Skip QTYPE (2 bytes) + set QU bit on QCLASS high byte (2 bytes).
+        if pos + 4 > dns.len() {
+            return;
+        }
+        dns[pos + 2] |= 0x80;
+        pos += 4;
+    }
+}
+
+/// Clone an outbound multicast mDNS query as an L2-unicast (`dst_mac`) QU query keeping
+/// IPv6 destination `ff02::fb` so `mDNSResponder` accepts it and replies via unicast.
+pub fn clone_multicast_mdns_query_as_unicast(
+    packet: &Ipv6Packet,
+    dst_mac: MacAddr,
+) -> Option<Ipv6Packet> {
+    if !is_multicast_mdns_query(packet) {
+        return None;
+    }
+    let mut data = packet.data.clone();
+    let src_ip = Ipv6Addr::from(<[u8; 16]>::try_from(&data[8..24]).ok()?);
+    let dst_ip = Ipv6Addr::from(<[u8; 16]>::try_from(&data[24..40]).ok()?);
+    let udp_len = usize::from(u16::from_be_bytes([
+        data[HEADER_LEN + 4],
+        data[HEADER_LEN + 5],
+    ]));
+    set_dns_qu_bits(&mut data[HEADER_LEN + 8..HEADER_LEN + udp_len]);
+    data[HEADER_LEN + 6..HEADER_LEN + 8].copy_from_slice(&[0, 0]);
+    let mut sum = internet_checksum(src_ip, dst_ip, UDP, &data[HEADER_LEN..HEADER_LEN + udp_len]);
+    if sum == 0 {
+        sum = 0xffff;
+    }
+    data[HEADER_LEN + 6..HEADER_LEN + 8].copy_from_slice(&sum.to_be_bytes());
+    Some(Ipv6Packet {
+        dst: dst_mac,
+        src: packet.src,
+        data,
+    })
 }
 
 #[cfg(test)]
@@ -402,5 +507,40 @@ mod tests {
             assert_eq!(&dns[35..37], &qclass);
             assert!(!fanout_unicast_mdns_response(&mut pkt, OWN));
         }
+    }
+
+    #[test]
+    fn unicast_airdrop_mdns_ptr_query_targets_peer_with_qu_bit() {
+        let mdns_group = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+        let pkt = build_unicast_airdrop_mdns_ptr_query(OWN, PEER);
+        assert_eq!(pkt.dst, PEER);
+        assert_eq!(pkt.src, OWN);
+        assert_eq!(pkt.addrs(), Some((OWN.link_local(), mdns_group)));
+        let udp = &pkt.data[HEADER_LEN..];
+        assert_eq!(&udp[0..4], &[0x14, 0xe9, 0x14, 0xe9]);
+        assert_eq!(internet_checksum(OWN.link_local(), mdns_group, UDP, udp), 0);
+        // Last two bytes of DNS question are QCLASS = IN | QU (0x8001).
+        assert_eq!(&udp[udp.len() - 2..], &[0x80, 0x01]);
+        assert!(!is_multicast_mdns_query(&pkt));
+    }
+
+    #[test]
+    fn clone_multicast_mdns_query_rewrites_dst_sets_qu_and_recomputes_checksum() {
+        let mdns_group = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+        let mcast_qm = build_airdrop_mdns_ptr_query(OWN, false);
+        assert!(is_multicast_mdns_query(&mcast_qm));
+        let ucast = clone_multicast_mdns_query_as_unicast(&mcast_qm, PEER).expect("unicast clone");
+        assert_eq!(ucast.dst, PEER);
+        assert_eq!(ucast.src, OWN);
+        assert_eq!(ucast.addrs(), Some((OWN.link_local(), mdns_group)));
+        let udp = &ucast.data[HEADER_LEN..];
+        assert_eq!(internet_checksum(OWN.link_local(), mdns_group, UDP, udp), 0);
+        assert_eq!(&udp[udp.len() - 2..], &[0x80, 0x01]);
+
+        // Multicast mDNS response (QR=1) must NOT be cloned as a query.
+        let mut resp = make_udp(OWN.link_local(), mdns_group, MDNS_PORT, MDNS_PORT, 0x8400);
+        resp.dst = MacAddr([0x33, 0x33, 0, 0, 0, 0xfb]);
+        assert!(!is_multicast_mdns_query(&resp));
+        assert!(clone_multicast_mdns_query_as_unicast(&resp, PEER).is_none());
     }
 }
