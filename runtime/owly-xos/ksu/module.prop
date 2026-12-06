@@ -1,6 +1,6 @@
 id=owly_xos
 name=Houji AirDrop
-version=v1.1.0
-versionCode=10100
+version=v1.1.1
+versionCode=10101
 author=houji-airdrop
 description=为小米 14 提供系统原生小米互传的 Apple 隔空投送支持。

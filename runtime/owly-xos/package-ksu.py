@@ -14,9 +14,9 @@ REPO = HERE.parents[1]
 KSU_DIR = HERE / "ksu"
 DIST_DIR = HERE / "dist"
 
-VERSION = "v1.1.0"
+VERSION = "v1.1.1"
 DEFAULT_ZIP_NAME = f"owly-xos-houji-k6.1-android14-11-{VERSION}.zip"
-FIXED_ZIP_TIME = (2026, 12, 5, 0, 0, 0)
+FIXED_ZIP_TIME = (2026, 12, 6, 0, 0, 0)
 
 
 def sha256_file(path: Path) -> str:
